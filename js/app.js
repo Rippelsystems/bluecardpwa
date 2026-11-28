@@ -79,7 +79,7 @@ function _bcDropServiceWorker() {
 // against tablet_release every minute. Left behind, a tablet that HAS been
 // updated goes on showing "New version 1.52 is out — you are on 1.50" for
 // ever, because the two never agree.
-const BC_APP_VERSION = '1.56';          // keep in step with the index.html footer
+const BC_APP_VERSION = '1.57';          // keep in step with the index.html footer
 const BC_WATCH_SECS  = 25;
 let _bcWatchTimer = null;
 let _bcMsgShowing  = null;              // the message on screen right now
@@ -90,6 +90,22 @@ let _bcUpdateShown  = false;            // the update bar is already up
 // version shows at once.
 let _bcLaterUntil = 0, _bcLaterVersion = '';
 const BC_LATER_MINS = 10;
+// v1.57 (27/11/2026): the bar used to come up whenever the announced version
+// was merely DIFFERENT from this page's. A tablet that picked the new page up
+// from the menu before the release was announced then showed "New version
+// 1.55 is out. You are on 1.56", and Load it now could never clear it. The
+// bar now shows only when the announced version is HIGHER than this page's,
+// and takes itself down as soon as that is no longer so.
+function _bcVersionNewer(announced, mine) {
+  const parts = v => String(v || '').trim().split('.').map(x => parseInt(x, 10));
+  const a = parts(announced), b = parts(mine);
+  if (a.some(isNaN) || b.some(isNaN)) return false;      // not a number: never nag
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const x = a[i] || 0, y = b[i] || 0;
+    if (x !== y) return x > y;
+  }
+  return false;
+}
 
 function _bcDeviceName() {              // a steady name for this tablet
   try {
@@ -116,14 +132,20 @@ async function _bcWatchTick() {
 
 // ── a new release ───────────────────────────────────────────────────────────
 async function _bcCheckRelease() {
-  if (_bcUpdateShown) return;
   try {
     const { data, error } = await supabaseClient.rpc('bc_release_version',
       { p_page: 'index.html' });
     if (error) { if (_isMissingFn(error)) _bcWatchMissing = true; return; }
     if (!data || !data.ok || !data.version) return;
-    if (String(data.version) === String(BC_APP_VERSION)) return;
+    const bar = document.getElementById('bc-update-bar');
+    if (!_bcVersionNewer(data.version, BC_APP_VERSION)) {
+      if (bar) bar.remove();              // nothing newer is out: no bar
+      _bcUpdateShown = false;
+      return;
+    }
+    if (bar && bar.dataset.version === String(data.version)) return;   // already up for this one
     if (String(data.version) === _bcLaterVersion && Date.now() < _bcLaterUntil) return;
+    if (bar) bar.remove();                // up for an older announcement
     _bcUpdateShown = true;
     _bcShowUpdateBar(String(data.version), data.note || '');
   } catch (e) { /* next round */ }
@@ -133,6 +155,7 @@ function _bcShowUpdateBar(version, note) {
   if (document.getElementById('bc-update-bar')) return;
   const bar = document.createElement('div');
   bar.id = 'bc-update-bar';
+  bar.dataset.version = String(version);
   bar.setAttribute('style',
     'position:fixed;left:0;right:0;bottom:0;z-index:9998;background:#0D47A1;color:#fff;' +
     'padding:14px 18px;display:flex;align-items:center;gap:14px;font-size:17px;' +
