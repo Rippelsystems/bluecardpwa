@@ -79,7 +79,7 @@ function _bcDropServiceWorker() {
 // against tablet_release every minute. Left behind, a tablet that HAS been
 // updated goes on showing "New version 1.52 is out — you are on 1.50" for
 // ever, because the two never agree.
-const BC_APP_VERSION = '1.57';          // keep in step with the index.html footer
+const BC_APP_VERSION = '1.58';          // keep in step with the index.html footer
 const BC_WATCH_SECS  = 25;
 let _bcWatchTimer = null;
 let _bcMsgShowing  = null;              // the message on screen right now
@@ -1011,6 +1011,115 @@ function resetSerialConfirm() {
   if(lw) lw.style.display=val&&val.length>2?'block':'none';
 }
 
+// ─── v1.58 (30/11/2026) A SIGNED-OFF CARD KEEPS ITS SERIAL ──────────────────
+// On 30/11/2026 seven GRN40 cards were renamed within minutes of their
+// sign-off: the card stayed open on the tablet, the NEXT sight's number was
+// typed into the Sight Serial box, and the SAME card was saved under that new
+// number. The sight that had actually been built lost its card — its register
+// line, its FAT and its PDI stayed behind with no card at all — and the next
+// sight inherited a card and a sign-off it had not earned. GRN-5956 was the
+// first one found; GRN-5925, GRN-5926 and GRN-5973 went the same way.
+//
+// The identity screen cannot tell this from what it is holding: the final
+// sign-off is done on the FAT / PDI page (js/fatpdi.js), which writes status
+// COMPLETE straight to the database, so this screen's copy of the card can
+// still say IN PROGRESS. The card's status is therefore read FRESH from the
+// database before its identifying serial is allowed to change.
+//
+// REFUSED (30/11/2026, widened on the floor's instruction — "stop the gap
+// that they can change the serial while the previous card is still open"):
+//   * the card is SIGNED OFF (COMPLETE) — it belongs to the unit on it;
+//   * the card is still IN PROGRESS but CHECKS ARE ALREADY MARKED on it —
+//     those ticks were made on the unit whose number is on the card, so the
+//     number may not move to another unit either. The card is cancelled
+//     (Cancel / Discard, with its reason) and a new one started.
+// Either way the operator is told what to do and nothing is written.
+//
+// STILL ALLOWED, on purpose: correcting a mis-typed serial on a card that is
+// still IN PROGRESS with NO check marked yet — that is a typing correction,
+// not a rename, and it is how a wrong number is caught early. A brand new
+// card is unaffected, and the sight fitted to a COMPLETE XRGL40 gun can
+// still be changed — on a launcher card sight_serial is the fitted sight,
+// not the card's identity.
+// If the database cannot be reached the operator is NOT stopped (the save
+// paths below check again, and the card is read fresh there too).
+async function _signedOffSerialBlock(newSerial) {
+  if (!state.buildId) return null;
+  const col = _serialColumn();
+  let row;
+  try {
+    const { data, error } = await supabaseClient.from('weapon_builds')
+      .select('id,status,checks,' + col).eq('id', state.buildId).limit(1);
+    if (error) throw error;
+    row = (data || [])[0];
+  } catch (e) {
+    console.warn('[SerialLock] could not read the card', e);
+    return null;
+  }
+  if (!row) return null;
+  const now  = String(row[col] || '').trim().toUpperCase();
+  const want = String(newSerial || '').trim().toUpperCase();
+  if (!now || now === want) return null;        // nothing is being renamed
+  const marked = Object.values(row.checks || {})
+    .filter(v => v && typeof v === 'object' && v.result).length;
+  if (String(row.status || '').trim().toUpperCase() === 'COMPLETE')
+    return { serial: now, why: 'signed off', marked: marked };
+  if (marked > 0)
+    return { serial: now, why: 'checks marked', marked: marked };
+  return null;                                  // nothing recorded yet — a typo can still be fixed
+}
+
+function _signedOffSerialRefuse(block, typed) {
+  const current = block.serial;
+  const what = state.cardType === 'GRN40' ? 'sight' : 'launcher';
+  if (block.why === 'signed off') {
+    showToast(`🚫 ${current} is signed off — tap Start New Card for ${typed}`, 'error');
+    alert('THIS CARD IS SIGNED OFF\n\n' +
+          'It belongs to ' + what + ' ' + current + ', which has already been signed off.\n\n' +
+          typed + ' needs its OWN card:\n' +
+          '   1.  Back / Main Menu\n' +
+          '   2.  + Start New Build Card\n' +
+          '   3.  enter ' + typed + '\n\n' +
+          'Nothing has been changed on ' + current + '.');
+  } else {
+    showToast(`🚫 This card already has ${block.marked} check(s) on ${current}`, 'error');
+    alert('THIS CARD IS ALREADY BEING WORKED\n\n' +
+          block.marked + ' check(s) are marked on it for ' + what + ' ' + current + '.\n' +
+          'Those ticks were done on ' + current + ', so its number cannot be changed to ' +
+          typed + '.\n\n' +
+          'If ' + current + ' is the WRONG number:\n' +
+          '   1.  Cancel / Discard this card and give the reason\n' +
+          '   2.  + Start New Build Card\n' +
+          '   3.  enter ' + typed + '\n\n' +
+          'Nothing has been changed on ' + current + '.');
+  }
+  logActivity('SERIAL_CHANGE_REFUSED',
+    { card_serial: current, serial_attempted: typed, operator: state.operator,
+      checks_marked: block.marked, reason: 'the card is ' + block.why }, null);
+}
+
+// Backstop for the two identity saves: whatever ends up in the boxes, the
+// identifying serial of a signed-off card is never sent to the database.
+async function _dropSerialIfSignedOff(changes) {
+  const col = _serialColumn();
+  if (!changes || !(col in changes)) return changes;
+  const block = await _signedOffSerialBlock(changes[col]);
+  if (!block) return changes;
+  const locked = block.serial;
+  delete changes[col];
+  state.formData[col] = locked;
+  if (state._idBase) state._idBase[col] = locked;
+  const ids = state.cardType === 'GRN40'
+    ? ['inp-sight-serial']
+    : ['inp-launcher-serial', 'inp-launcher-confirm'];
+  ids.forEach(id => { const b = document.getElementById(id); if (b) b.value = locked; });
+  showToast(`🚫 This card is ${block.why} — ${locked} cannot be changed`, 'error');
+  logActivity('SERIAL_CHANGE_REFUSED',
+    { card_serial: locked, operator: state.operator, checks_marked: block.marked,
+      reason: 'the card is ' + block.why + ' (on save)' }, null);
+  return changes;
+}
+
 async function confirmLauncherSerial() {
   const inp1 = document.getElementById('inp-launcher-serial');
   const inp2 = document.getElementById('inp-launcher-confirm');
@@ -1053,6 +1162,15 @@ async function confirmLauncherSerial() {
   // ── STEP 4: Minimum length sanity check ─────────────────────────────────
   if (s1.length < 4) {
     showToast('Serial too short — check and re-enter', 'error');
+    return;
+  }
+
+  // ── v1.58: a signed-off card keeps its serial (see _signedOffSerialBlock)
+  const lockedLauncher = await _signedOffSerialBlock(s1);
+  if (lockedLauncher) {
+    _signedOffSerialRefuse(lockedLauncher, s1);
+    if (inp1) inp1.value = lockedLauncher.serial;
+    if (inp2) inp2.value = lockedLauncher.serial;
     return;
   }
 
@@ -1224,6 +1342,14 @@ async function confirmSightSerial() {
   // ── STEP 2: Must be filled, minimum length ─────────────────────────────
   if (!s) { showToast('Enter the sight serial first', 'error'); return; }
   if (s.length < 4) { showToast('Serial too short — check and re-enter', 'error'); return; }
+
+  // ── v1.58: a signed-off card keeps its serial (see _signedOffSerialBlock)
+  const lockedSight = await _signedOffSerialBlock(s);
+  if (lockedSight) {
+    _signedOffSerialRefuse(lockedSight, s);
+    if (inp) inp.value = lockedSight.serial;
+    return;
+  }
 
   const _resetBtn = () => { if (btn) { btn.textContent = '✓'; btn.disabled = false; } };
   if (btn) { btn.textContent = '…'; btn.disabled = true; }
@@ -1518,6 +1644,7 @@ async function saveIdentity() {
     // v1.35: only the fields changed on this tablet — never another person's
     // newer values, and never status / sign-off
     const changes = _identityChanges();
+    await _dropSerialIfSignedOff(changes);     // v1.58: never rename a signed-off card
     if (Object.keys(changes).length) {
       ({data: result, error} = await supabaseClient.from('weapon_builds')
         .update({...changes, updated_at: new Date().toISOString()})
@@ -3031,6 +3158,7 @@ async function autoSaveIdentity() {
     if (state.buildId) {
       // v1.35: only the fields changed on this tablet (see _identityChanges)
       const changes = _identityChanges();
+      await _dropSerialIfSignedOff(changes);   // v1.58: never rename a signed-off card
       if (Object.keys(changes).length) {
         ({data: result, error} = await supabaseClient
           .from('weapon_builds')
