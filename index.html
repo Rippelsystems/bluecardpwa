@@ -491,22 +491,24 @@
          same words on a laptop; a tablet has no hover, which is why the words
          are on the screen and not only in a tooltip. -->
     <div style="margin-top:10px;border-top:1px solid var(--border);padding-top:10px;">
-      <button class="btn btn-secondary" style="background:transparent;border-color:#1a6cf0;color:#1a6cf0;"
+      <button class="btn btn-secondary" id="btn-leave-card"
+              style="background:transparent;border-color:#1a6cf0;color:#1a6cf0;"
               onclick="leaveCardOpen()"
               title="Nothing is deleted. The card stays in My Incomplete Cards and you can carry on with it later.">
         ← Leave this card open — carry on later
       </button>
-      <div style="font-size:12px;line-height:1.45;color:var(--text-dim);margin:5px 2px 12px;">
+      <div id="leave-card-note" style="font-size:12px;line-height:1.45;color:var(--text-dim);margin:5px 2px 12px;">
         Nothing is deleted. The card stays in <b>My Incomplete Cards</b> with everything
         ticked so far, and the serial stays on it. Use this when you are coming back to it.
       </div>
 
-      <button class="btn btn-secondary" style="background:transparent;border-color:#d93025;color:#d93025;"
+      <button class="btn btn-secondary" id="btn-delete-card"
+              style="background:transparent;border-color:#d93025;color:#d93025;"
               onclick="cancelBuildCard()"
               title="Permanent. The card and everything ticked on it are deleted and the serial goes back to UNBUILT. A reason is asked for.">
         🗑 Delete this card for good
       </button>
-      <div style="font-size:12px;line-height:1.45;color:var(--text-dim);margin:5px 2px 10px;">
+      <div id="delete-card-note" style="font-size:12px;line-height:1.45;color:var(--text-dim);margin:5px 2px 10px;">
         Permanent. The card and everything ticked on it are <b>deleted</b> and the serial
         goes back to <b>UNBUILT</b> so it can be started again. A reason is asked for and
         it is written to the audit trail. Use this when the <b>wrong serial</b> was entered.
