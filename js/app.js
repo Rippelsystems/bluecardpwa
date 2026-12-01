@@ -79,7 +79,7 @@ function _bcDropServiceWorker() {
 // against tablet_release every minute. Left behind, a tablet that HAS been
 // updated goes on showing "New version 1.52 is out — you are on 1.50" for
 // ever, because the two never agree.
-const BC_APP_VERSION = '1.58';          // keep in step with the index.html footer
+const BC_APP_VERSION = '1.59';          // keep in step with the index.html footer
 const BC_WATCH_SECS  = 25;
 let _bcWatchTimer = null;
 let _bcMsgShowing  = null;              // the message on screen right now
@@ -198,6 +198,28 @@ async function _bcCheckMessages() {
   } catch (e) { /* next round */ }
 }
 
+// ─── v1.59 (01/12/2026) THE "FROM" LINE SHOWS A NAME, NEVER A RECORD ───────
+// A message sent from Matrix carried the whole Matrix login record in
+// sent_by — username, role, PIN hash AND the plain PIN — and the tablet
+// printed it on the floor under the message. The Matrix side is fixed
+// (frm_tablet_message.py) and the rows already saved are cleaned up by
+// tablet_messages_sent_by_cleanup_28Nov.sql, but the tablet must never print
+// something like that again whatever reaches it. So the "From" line is cut
+// down here as well: anything that looks like a record is reduced to the
+// username in it, and anything still unreasonable is dropped altogether —
+// the message itself is what the floor has to read.
+function _bcSenderName(raw) {
+  let s = String(raw == null ? '' : raw).trim();
+  if (!s) return 'the office';
+  if (s.charAt(0) === '{' || /pin|hash|password|@|'\s*:\s*'/i.test(s)) {
+    const m = s.match(/'username'\s*:\s*'([^']*)'/) || s.match(/"username"\s*:\s*"([^"]*)"/);
+    s = m ? String(m[1]).trim() : '';
+    if (!s) return 'the office';
+  }
+  if (s.length > 40 || /[{}:]/.test(s)) return 'the office';
+  return s;
+}
+
 function _bcShowMessage(msg) {
   if (_bcMsgShowing) return;
   _bcMsgShowing = msg;
@@ -222,7 +244,7 @@ function _bcShowMessage(msg) {
   body.textContent = msg.body || '';
   const from = document.createElement('div');
   from.setAttribute('style', 'padding:0 22px 6px;font-size:14px;color:#6B7688');
-  from.textContent = 'From ' + (msg.sent_by || 'the office')
+  from.textContent = 'From ' + _bcSenderName(msg.sent_by)     // v1.59: never a login record
                      + (msg.sent_at ? ' · ' + new Date(msg.sent_at).toLocaleString('en-ZA',
                          { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
   const foot = document.createElement('div');
@@ -627,6 +649,43 @@ function goToResume() {
   show('screen-resume'); loadResumeScreen();
 }
 
+// ─── v1.59 (01/12/2026) LEAVE IT OPEN vs DELETE IT ──────────────────────────
+// Until now the identity page had ONE red button, "Cancel / Discard This
+// Card", and it always deleted. There was no button for the ordinary thing —
+// put this card down and come back to it — so the only way out that the floor
+// saw was the red one. Two buttons now, and this is the harmless one: it
+// changes nothing at all, it just goes back to the card list. Everything
+// already saved stays on the card, including the serial, and the card is in
+// My Incomplete Cards to carry on with.
+function leaveCardOpen() {
+  if (!state.buildId) {
+    showToast('Nothing has been saved on this card yet — there is nothing to come back to', 'warn');
+  } else {
+    showToast('Card left open — it is in My Incomplete Cards', 'ok');
+  }
+  goToResume();
+}
+
+// The same words the two buttons carry, in one place, for the ⓘ button.
+// A tablet has no hover, so this is how an operator reads it on the floor.
+function cardActionsHelp() {
+  alert('THE TWO BUTTONS ARE NOT THE SAME\n\n' +
+        '← LEAVE THIS CARD OPEN\n' +
+        '   Nothing is deleted.\n' +
+        '   Everything ticked so far stays on the card.\n' +
+        '   The serial stays on the card.\n' +
+        '   You find it again under My Incomplete Cards.\n' +
+        '   Use this when you are coming back to it.\n\n' +
+        '🗑 DELETE THIS CARD FOR GOOD\n' +
+        '   The card is deleted. It cannot be undone.\n' +
+        '   Everything ticked on it is lost.\n' +
+        '   The serial goes back to UNBUILT and can be started again.\n' +
+        '   You are asked for a reason and it goes on the audit trail.\n' +
+        '   Use this when the WRONG SERIAL was entered.\n\n' +
+        'If a serial is wrong, DELETE the card and start a new one.\n' +
+        'Never type another serial over a card that has been worked on.');
+}
+
 // Lets an operator back out of a card they don't want to continue —
 // whether or not anything was saved yet. If it was only ever local state
 // (no serial confirmed, nothing autosaved), this is a plain reset. If it
@@ -639,7 +698,7 @@ async function cancelBuildCard() {
   const serialNow = _unitIdentifierSerial();
   const done = Object.values(state.checks || {}).filter(v => v && v.result).length;
   const reasonRaw = prompt(
-    `CANCEL / DISCARD THIS CARD\n\n` +
+    `DELETE THIS CARD FOR GOOD\n\n` +
     `Serial: ${serialNow || '(no serial yet)'}\n` +
     `Checks marked: ${done}\n` +
     `Operator: OP ${state.operator}\n\n` +
