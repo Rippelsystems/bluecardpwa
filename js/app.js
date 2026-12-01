@@ -622,6 +622,7 @@ async function loadBuild(id) {
   buildIdentityGrid();
   _injectAutoSaveIndicator();
   refreshIdentity();
+  refreshCardActionButtons();          // 01/12/2026: the two buttons say what they do here
   show('screen-identity');
   populateTrolley(); populateYear(); loadCountries(); loadContracts();
   loadActivityLog(_rowIdentifierSerial(row)); initOCR();
@@ -637,6 +638,7 @@ function startNewCard() {
   updateCardBadges();
   buildIdentityGrid();
   _injectAutoSaveIndicator();
+  refreshCardActionButtons();          // 01/12/2026: a new card has no card to delete yet
   show('screen-identity');
   populateTrolley(); populateYear(); loadCountries(); loadContracts(); initOCR();
 }
@@ -657,6 +659,38 @@ function goToResume() {
 // changes nothing at all, it just goes back to the card list. Everything
 // already saved stays on the card, including the serial, and the card is in
 // My Incomplete Cards to carry on with.
+// 01/12/2026 (Gerhard, on the floor): "how do I get out of this menu, there
+// is no back button". On a card that has NOT been saved yet - a new card, or
+// one stopped by the DUPLICATE block before anything was written - "Leave
+// this card open — carry on later" is the wrong set of words: there is
+// nothing open and nothing to carry on with, so it does not read as the way
+// out. The two buttons now say what they are for the card actually in front
+// of the operator. Called wherever the identity screen is drawn.
+function refreshCardActionButtons() {
+  const saved = !!state.buildId;
+  const b = document.getElementById('btn-leave-card');
+  const n = document.getElementById('leave-card-note');
+  const d = document.getElementById('btn-delete-card');
+  const dn = document.getElementById('delete-card-note');
+  if (b) {
+    b.textContent = saved ? '←  Leave this card open — carry on later'
+                          : '←  Back to the card list';
+    b.title = saved
+      ? 'Nothing is deleted. The card stays in My Incomplete Cards and you can carry on with it later.'
+      : 'Nothing has been saved on this card yet, so there is nothing to lose. This just takes you back.';
+  }
+  if (n) {
+    n.innerHTML = saved
+      ? 'Nothing is deleted. The card stays in <b>My Incomplete Cards</b> with everything ' +
+        'ticked so far, and the serial stays on it. Use this when you are coming back to it.'
+      : '<b>Nothing has been saved on this card yet</b>, so there is nothing to lose. ' +
+        'This just takes you back to the card list.';
+  }
+  // Delete only means something once something has been saved
+  if (d)  d.style.display  = saved ? '' : 'none';
+  if (dn) dn.style.display = saved ? '' : 'none';
+}
+
 function leaveCardOpen() {
   if (!state.buildId) {
     showToast('Nothing has been saved on this card yet — there is nothing to come back to', 'warn');
@@ -2989,7 +3023,11 @@ function _identityChanges() {
   });
   return out;
 }
-function _identitySaved(sent) { state._idBase = { ...(state._idBase || {}), ...sent }; }
+function _identitySaved(sent) {
+  state._idBase = { ...(state._idBase || {}), ...sent };
+  // 01/12/2026: the moment a card row exists, Delete becomes meaningful
+  if (typeof refreshCardActionButtons === 'function') refreshCardActionButtons();
+}
 
 function updateNavBadges() {
   const cfg=getCardConfig();
