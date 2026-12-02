@@ -79,7 +79,7 @@ function _bcDropServiceWorker() {
 // against tablet_release every minute. Left behind, a tablet that HAS been
 // updated goes on showing "New version 1.52 is out — you are on 1.50" for
 // ever, because the two never agree.
-const BC_APP_VERSION = '1.59';          // keep in step with the index.html footer
+const BC_APP_VERSION = '1.60';          // keep in step with the index.html footer
 const BC_WATCH_SECS  = 25;
 let _bcWatchTimer = null;
 let _bcMsgShowing  = null;              // the message on screen right now
@@ -279,7 +279,66 @@ async function _bcAckMessage(id) {
 }
 
 // ─── ROUTING ──────────────────────────────────────────────────────────────────
+// ─── v1.60 (02/12/2026) BACK, AND THE BROWSER BACK BUTTON ──────────────────
+// Gerhard, 02/12: "please make sure there is a return to previous screen on
+// each screen, as when you use the Windows back arrow it takes you out of the
+// program and you have to log in again."
+//
+// Two halves:
+//   1. every working screen now carries a ← in its top bar, which calls
+//      goBackScreen() below;
+//   2. the browser / tablet Back button is caught and turned into the SAME
+//      in-app step, so it can no longer walk off the page and drop the
+//      operator back at the login screen.
+// The screens visited are kept in _bcNav. Going back re-opens the previous
+// screen through its own opener (goToResume, showSection, openRearAssy,
+// openFatPdiTab) so the page is loaded properly and not just re-shown.
+// At the first screen, Back goes Home - it never leaves the app.
+const _bcNav = [];
+let _bcGoingBack = false;
+
+function _bcNavRemember(screenId) {
+  if (_bcGoingBack) { _bcGoingBack = false; return; }
+  if (screenId === 'screen-login') { _bcNav.length = 0; return; }
+  if (_bcNav[_bcNav.length - 1] === screenId) return;
+  _bcNav.push(screenId);
+  if (_bcNav.length > 40) _bcNav.shift();
+  try { history.pushState({ bcScreen: screenId }, ''); } catch (e) {}
+}
+
+function goBackScreen() {
+  if (_bcNav.length > 1) {
+    _bcNav.pop();                                  // the screen we are leaving
+    const prev = _bcNav[_bcNav.length - 1];
+    _bcGoingBack = true;
+    try {
+      if (prev === 'screen-resume')        return goToResume();
+      if (prev === 'screen-identity')      return showSection('identity');
+      if (prev === 'screen-checks')        return showSection('checks');
+      if (prev === 'screen-rearassy' && typeof openRearAssy === 'function')
+                                           return openRearAssy();
+      if (prev === 'screen-fatpdi' && typeof openFatPdiTab === 'function')
+                                           return openFatPdiTab((typeof fatpdi !== 'undefined' && fatpdi.stage) || 'FAT');
+      show(prev);
+    } catch (e) {
+      console.warn('[Back] could not re-open ' + prev, e);
+      _bcGoingBack = false;
+      goToResume();
+    }
+    return;
+  }
+  goToResume();                                    // already at the top
+}
+
+// The Back button of the tablet / browser: never leave the app.
+window.addEventListener('popstate', function () {
+  try { history.pushState({ bcScreen: 'guard' }, ''); } catch (e) {}
+  goBackScreen();
+});
+try { history.pushState({ bcScreen: 'guard' }, ''); } catch (e) {}
+
 function show(screenId) {
+  _bcNavRemember(screenId);
   document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
   const el = document.getElementById(screenId);
   if (el) { el.classList.add('active'); window.scrollTo(0,0); }
@@ -667,28 +726,10 @@ function goToResume() {
 // out. The two buttons now say what they are for the card actually in front
 // of the operator. Called wherever the identity screen is drawn.
 function refreshCardActionButtons() {
-  const saved = !!state.buildId;
-  const b = document.getElementById('btn-leave-card');
-  const n = document.getElementById('leave-card-note');
+  // v1.60: only the 🔒 Cancel link changes - it is hidden until there is a
+  // card to cancel. Back and ⓘ are always there.
   const d = document.getElementById('btn-delete-card');
-  const dn = document.getElementById('delete-card-note');
-  if (b) {
-    b.textContent = saved ? '←  Leave this card open — carry on later'
-                          : '←  Back to the card list';
-    b.title = saved
-      ? 'Nothing is deleted. The card stays in My Incomplete Cards and you can carry on with it later.'
-      : 'Nothing has been saved on this card yet, so there is nothing to lose. This just takes you back.';
-  }
-  if (n) {
-    n.innerHTML = saved
-      ? 'Nothing is deleted. The card stays in <b>My Incomplete Cards</b> with everything ' +
-        'ticked so far, and the serial stays on it. Use this when you are coming back to it.'
-      : '<b>Nothing has been saved on this card yet</b>, so there is nothing to lose. ' +
-        'This just takes you back to the card list.';
-  }
-  // Delete only means something once something has been saved
-  if (d)  d.style.display  = saved ? '' : 'none';
-  if (dn) dn.style.display = saved ? '' : 'none';
+  if (d) d.style.display = state.buildId ? '' : 'none';
 }
 
 function leaveCardOpen() {
@@ -703,21 +744,61 @@ function leaveCardOpen() {
 // The same words the two buttons carry, in one place, for the ⓘ button.
 // A tablet has no hover, so this is how an operator reads it on the floor.
 function cardActionsHelp() {
-  alert('THE TWO BUTTONS ARE NOT THE SAME\n\n' +
-        '← LEAVE THIS CARD OPEN\n' +
-        '   Nothing is deleted.\n' +
-        '   Everything ticked so far stays on the card.\n' +
-        '   The serial stays on the card.\n' +
-        '   You find it again under My Incomplete Cards.\n' +
-        '   Use this when you are coming back to it.\n\n' +
-        '🗑 DELETE THIS CARD FOR GOOD\n' +
-        '   The card is deleted. It cannot be undone.\n' +
+  alert('WHAT THESE DO\n\n' +
+        '← BACK\n' +
+        '   Goes back one screen. Nothing is deleted.\n' +
+        '   Everything ticked so far stays on the card, and so does the\n' +
+        '   serial. You find it again under My Incomplete Cards.\n' +
+        '   This is the one to use nearly every time.\n\n' +
+        '🔒 CANCEL CARD   (supervisor only)\n' +
+        '   DELETES the card. It cannot be undone.\n' +
         '   Everything ticked on it is lost.\n' +
-        '   The serial goes back to UNBUILT and can be started again.\n' +
-        '   You are asked for a reason and it goes on the audit trail.\n' +
-        '   Use this when the WRONG SERIAL was entered.\n\n' +
-        'If a serial is wrong, DELETE the card and start a new one.\n' +
-        'Never type another serial over a card that has been worked on.');
+        '   The serial goes back to UNBUILT so it can be started again.\n' +
+        '   The supervisor PIN is asked for, then a reason, and both go\n' +
+        '   on the audit trail.\n' +
+        '   It is only for a card started on the WRONG SERIAL.\n\n' +
+        'If a serial is wrong: ask the supervisor to cancel the card, then\n' +
+        'start a new one. Never type another serial over a card that has\n' +
+        'been worked on.');
+}
+
+// ─── v1.60: cancelling a card is a supervisor job ──────────────────────────
+// Gerhard, 02/12: the Cancel button was on the operator's screen and it
+// DELETES the whole card, which is how cards were being lost. Cancelling is
+// still needed - a card started on the wrong serial has to go, and the serial
+// has to come free again - so it stays, behind the supervisor PIN, the same
+// PIN that already guards a serial override (app_settings.pwa_supervisor_pin).
+// Every attempt is logged, right or wrong, before anything is deleted.
+async function cancelBuildCardAdmin() {
+  if (!state.buildId) {
+    showToast('Nothing has been saved on this card yet — just tap Back', 'warn');
+    return;
+  }
+  let pin = '9999';                                 // same fallback as the override
+  try {
+    const { data } = await supabaseClient.from('app_settings')
+      .select('value').eq('key', 'pwa_supervisor_pin').limit(1);
+    if (data && data.length) pin = String(data[0].value);
+  } catch (e) {
+    console.warn('[CancelCard] could not read the supervisor PIN, using the fallback', e);
+  }
+  const serialNow = _unitIdentifierSerial();
+  const entered = prompt(
+    'CANCEL CARD — SUPERVISOR ONLY\n\n' +
+    'Serial: ' + (serialNow || '(no serial yet)') + '\n' +
+    'Operator: OP ' + state.operator + '\n\n' +
+    'This DELETES the card and everything ticked on it, and puts the\n' +
+    'serial back to UNBUILT. It cannot be undone.\n\n' +
+    'Enter the SUPERVISOR PIN to go on:');
+  if (entered === null) return;
+  logActivity('CARD_CANCEL_PIN_ATTEMPT',
+    { serial: serialNow, operator: state.operator,
+      pin_correct: String(entered).trim() === pin }, null);
+  if (String(entered).trim() !== pin) {
+    showToast('❌ Wrong supervisor PIN — the card has NOT been cancelled', 'error');
+    return;
+  }
+  return cancelBuildCard();                         // asks for the reason, then deletes
 }
 
 // Lets an operator back out of a card they don't want to continue —
