@@ -79,7 +79,7 @@ function _bcDropServiceWorker() {
 // against tablet_release every minute. Left behind, a tablet that HAS been
 // updated goes on showing "New version 1.52 is out — you are on 1.50" for
 // ever, because the two never agree.
-const BC_APP_VERSION = '1.60';          // keep in step with the index.html footer
+const BC_APP_VERSION = '1.61';          // keep in step with the index.html footer
 const BC_WATCH_SECS  = 25;
 let _bcWatchTimer = null;
 let _bcMsgShowing  = null;              // the message on screen right now
@@ -304,6 +304,25 @@ function _bcNavRemember(screenId) {
   _bcNav.push(screenId);
   if (_bcNav.length > 40) _bcNav.shift();
   try { history.pushState({ bcScreen: screenId }, ''); } catch (e) {}
+}
+
+// v1.61 (02/12/2026): the way back to the tablet menu (menu.html), where
+// Book Arrival, Green Card and Customer Acceptance are. Only offered on the
+// Resume screen. If a card is open and part-captured it says so first - the
+// card is not lost either way, it stays in My Incomplete Cards, but nobody
+// should leave the app by accident in the middle of one.
+function goToMainMenu() {
+  const marked = Object.values(state.checks || {}).filter(v => v && v.result).length;
+  if (state.buildId && marked > 0) {
+    const serial = _unitIdentifierSerial() || 'this card';
+    if (!confirm('LEAVE THE BUILD CARD?\n\n' +
+                 serial + ' has ' + marked + ' check(s) marked.\n' +
+                 'Nothing is lost - it stays in My Incomplete Cards and you can\n' +
+                 'carry on with it when you come back.\n\n' +
+                 'Go to the Main Menu?')) return;
+  }
+  try { logActivity('LEFT_TO_MAIN_MENU', { operator: state.operator }, null); } catch (e) {}
+  window.location.href = 'menu.html';
 }
 
 function goBackScreen() {
