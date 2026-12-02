@@ -8,6 +8,8 @@
 <link rel="manifest" href="manifest.json">
 <!-- ─────────────────────────────────────────────────────────────────────────
   menu.html — front page on the tablets (v1.9, 25 Nov 2026)
+  v1.20 (02/12/2026): index.html bumped to v1.60 in PAGEV (the card actions
+  made small, Cancel behind the supervisor PIN, and a Back on every screen).
   v1.19 (01/12/2026): index.html bumped to v1.59 in PAGEV (the "From" line on
   a tablet message shows a name, never a login record).
   v1.18 (30/11/2026): index.html bumped to v1.58 in PAGEV (a signed-off build
@@ -147,7 +149,7 @@
 </head>
 <body>
 <div class="wrap">
-  <span class="file">menu.html v1.19</span>
+  <span class="file">menu.html v1.20</span>
   <div class="test" id="testbar" hidden>⚠ TEST MODE — Goods Receiving and Component Count use the TEST database</div>
   <div class="brand">RIPPEL EFFECT SYSTEMS</div>
   <h1>RIPPEL <span>MATRIX</span></h1>
@@ -182,7 +184,7 @@
   </div>
 
   <div class="foot">Use the tablet's back button to return to this menu.</div>
-  <div class="ver">v1.19 &middot; 01 Dec 2026</div>
+  <div class="ver">v1.20 &middot; 02 Dec 2026</div>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
@@ -195,7 +197,7 @@
     // one never arrives. BUMP THE NUMBER OF ANY PAGE YOU CHANGE, and load this
     // menu.html with it — the tablet then fetches that page fresh, once.
     var PAGEV = {
-      'go-bluecard':  { page: 'index.html',      v: '1.59',  test: false },
+      'go-bluecard':  { page: 'index.html',      v: '1.60',  test: false },
       'go-acceptance':{ page: 'acceptance.html', v: 'ca1.6', test: false },
       'go-receiving': { page: 'receiving.html',  v: '1.3',   test: true  },
       'go-count':     { page: 'count.html',      v: '1.4',   test: true  },
