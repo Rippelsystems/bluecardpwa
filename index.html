@@ -63,6 +63,12 @@
                border-radius:8px; width:34px; height:30px; font-size:17px;
                line-height:1; cursor:pointer; flex:0 0 auto; padding:0; }
 .topbar-back:active { background:#2a3a52; }
+/* v1.61: the way out of the build card, back to the tablet menu */
+.topbar-menu { background:transparent; border:1px solid #39506f; color:#cfe0f7;
+               border-radius:8px; padding:6px 10px; font-size:12px;
+               font-weight:700; line-height:1; cursor:pointer; flex:0 0 auto;
+               font-family:inherit; white-space:nowrap; }
+.topbar-menu:active { background:#2a3a52; }
 </style>
 </head>
 <body>
@@ -122,7 +128,7 @@
     RIPPEL EFFECT SYSTEMS (PTY) LTD · UNMATCHED INNOVATION
   </div>
   <div style="margin-top:8px;font-size:13px;font-weight:700;color:#ffffff;letter-spacing:0.08em;text-align:center;font-family:monospace;">
-    v1.60 · 02 Dec 2026
+    v1.61 · 02 Dec 2026
   </div>
 
 </section>
@@ -138,6 +144,16 @@
   <div class="topbar" style="position:static;">
     <span class="card-badge" id="resume-card-badge">RLL</span>
     <span class="title">Resume or New Card</span>
+    <!-- v1.61 (02/12/2026, Gerhard): there was a "Main Menu" button, but only
+         on the LOGIN screen, so once an operator was logged in there was no
+         way across to Book Arrival / Green Card / Customer Acceptance. v1.60
+         made that worse: the tablet's Back button is now held inside the app
+         (so it can never drop anyone at the login screen), and Back used to
+         be the only way out to the menu. So the way out is now a button, and
+         it sits ONLY on this screen - never while a card is open, so nobody
+         walks away from a half-captured card by tapping it. -->
+    <button type="button" class="topbar-menu" onclick="goToMainMenu()"
+            title="Back to the tablet menu — Book Arrival, Green Card, Customer Acceptance">⌂ Main Menu</button>
     <span class="operator-tag">OP <span id="resume-op">—</span></span>
   </div>
   <div class="resume-tools">
@@ -664,7 +680,7 @@
 <script src="js/logo.js?v=1.51"></script>
 <script src="js/cardconfig.js?v=1.51"></script>
 <script src="js/fatpdi_config.js?v=1.51"></script>
-<script src="js/app.js?v=1.60"></script>
+<script src="js/app.js?v=1.61"></script>
 <script src="js/fatpdi.js?v=1.51"></script>
 <script src="js/camera_enhanced.js?v=1.51"></script>
 <script src="js/rearassy.js?v=1.51"></script>
