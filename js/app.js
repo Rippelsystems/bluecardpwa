@@ -79,7 +79,7 @@ function _bcDropServiceWorker() {
 // against tablet_release every minute. Left behind, a tablet that HAS been
 // updated goes on showing "New version 1.52 is out — you are on 1.50" for
 // ever, because the two never agree.
-const BC_APP_VERSION = '1.61';          // keep in step with the index.html footer
+const BC_APP_VERSION = '1.62';          // keep in step with the index.html footer
 const BC_WATCH_SECS  = 25;
 let _bcWatchTimer = null;
 let _bcMsgShowing  = null;              // the message on screen right now
@@ -569,8 +569,16 @@ async function loadResumeScreen() {
     // v1.26 (31/10/2026): ... but only cards of the card type the operator is
     // logged in with. A duplicate can only ever be of the same type, and the
     // newest-20 limit was letting a busy RLL run push GRN40 cards off the list.
+    // v1.62 (02/12/2026): quarantine — a unit pulled out of the build because
+    // a part that had passed QC failed on the bench. Its card is deliberately
+    // left IN PROGRESS so the serial stays held, so without reading this flag
+    // a withdrawn gun sits in My Incomplete Cards inviting somebody to carry
+    // on building it.
+    const _RESUME_COLS = 'id,launcher_serial,sight_serial,trolley_number,trolley_position,'
+                       + 'client_country,contract_name,created_at,status,card_type,checks,'
+                       + 'operator_number';
     let q=supabaseClient.from('weapon_builds')
-      .select('id,launcher_serial,sight_serial,trolley_number,trolley_position,client_country,contract_name,created_at,status,card_type,checks,operator_number')
+      .select(_RESUME_COLS + ',quarantine,quarantine_fault_id')
       .neq('status','COMPLETE');
     if (state.cardType) q=q.eq('card_type',state.cardType);
     // v1.55 (26/11/2026, Gerhard): SHOW THEM ALL. The list stopped at the
@@ -579,7 +587,20 @@ async function loadResumeScreen() {
     // card of this type is listed, in trolley and position order, so the next
     // position is simply the next card. Picking a trolley in the Trolley box
     // below narrows the list to that trolley.
-    const {data}=await q.order('created_at',{ascending:false}).limit(1000);
+    let {data,error}=await q.order('created_at',{ascending:false}).limit(1000);
+    // v1.62: a database that has not had quarantine_serial_setup_2Dec.sql run
+    // on it has no quarantine column. The resume screen is the way in to every
+    // card on the floor — it must never come up blank — so ask again without
+    // the two new columns and carry on as before.
+    if (error) {
+      console.warn('[Resume] falling back to the pre-quarantine columns', error);
+      let q2=supabaseClient.from('weapon_builds').select(_RESUME_COLS)
+        .neq('status','COMPLETE');
+      if (state.cardType) q2=q2.eq('card_type',state.cardType);
+      const r2=await q2.order('created_at',{ascending:false}).limit(1000);
+      if (r2.error) throw r2.error;
+      data=r2.data;
+    }
     _resumeRows=(data||[]).slice().sort(_resumeOrder);
     // the trolley he was working on stays picked when he comes back from a card
     if (tSel) {
@@ -607,12 +628,17 @@ function _resumeDraw(scrollToLast){
   const listEl=document.getElementById('my-cards-list'); if (!listEl) return;
   const tSel=document.getElementById('inp-find-trolley');
   const t=tSel?String(tSel.value||''):'';
-  const data=t?_resumeRows.filter(r=>String(r.trolley_number)===t):_resumeRows;
+  const rows=t?_resumeRows.filter(r=>String(r.trolley_number)===t):_resumeRows;
+  // v1.62: a quarantined card is NOT work to carry on with. It is listed on
+  // its own, below, and tapping it explains instead of opening it.
+  const quar=rows.filter(r=>r.quarantine===true);
+  const data=rows.filter(r=>r.quarantine!==true);
   {
     if (!data||data.length===0) {
       listEl.innerHTML=t
         ? `<div class="loading-msg">No incomplete ${state.cardType||''} cards on Trolley ${t}</div>`
         : `<div class="loading-msg">No incomplete ${state.cardType||''} cards — start a new one with the button above</div>`;
+      listEl.innerHTML+=_resumeQuarantineHtml(quar);
     } else {
       listEl.innerHTML=`<div style="font-size:12px;font-weight:700;color:var(--text-dim);margin:0 0 8px 2px;">${data.length} incomplete card${data.length===1?'':'s'}${t?' on Trolley '+t:' — all trolleys, in trolley and position order'}</div>`+data.map(r=>{
         const st=(r.status||'IN PROGRESS').toUpperCase();
@@ -636,12 +662,60 @@ function _resumeDraw(scrollToLast){
           </div>
           <div style="font-size:11px;color:${fails>0?'#e05050':'var(--text-dim)'};">${checksLabel}</div>
         </div>`;}).join('');
+      listEl.innerHTML+=_resumeQuarantineHtml(quar);
       if (scrollToLast===true) {
         const last=document.getElementById('resume-last');
         if (last && last.scrollIntoView) { try { last.scrollIntoView({block:'center'}); } catch(e) {} }
       }
     }
   }
+}
+
+// ─── v1.62 (02/12/2026) QUARANTINE ON THE RESUME SCREEN ──────────────────────
+// A quarantined card is a gun taken OFF the build: a part that had already
+// passed QC failed on the bench, so the unit went to the injury shelf for the
+// Technical Manager to inspect (WO Quarantine Manager in Matrix). Its card is
+// held at IN PROGRESS on purpose — that is what stops a second card being
+// started on the same serial — so it would otherwise read as ordinary
+// unfinished work. It is shown apart, in purple, and cannot be opened.
+function _resumeQuarantineHtml(rows) {
+  if (!rows || !rows.length) return '';
+  return '<div style="font-size:12px;font-weight:700;color:#c9a0dc;margin:14px 0 6px 2px;'
+       + 'border-top:1px solid #4a3a5a;padding-top:10px;">🔒 '
+       + rows.length + ' card' + (rows.length===1?'':'s')
+       + ' in quarantine — not work to carry on with</div>'
+       + rows.map(function (r) {
+    const serial = _rowIdentifierSerial(r) || 'No serial';
+    return '<div class="resume-card" style="border-color:#6A1B9A;background:#2a1f33;'
+         + 'opacity:.92;cursor:help;" onclick="_quarantineTap(\'' 
+         + String(serial).replace(/'/g, "\\'") + '\')">'
+         + '<div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;">'
+         + '<span style="background:#6A1B9A;color:#fff;font-size:10px;font-weight:700;'
+         + 'padding:2px 7px;border-radius:4px;">' + (r.card_type||'RLL') + '</span>'
+         + '<span style="font-family:var(--font-mono);font-size:14px;font-weight:700;'
+         + 'color:#d9b3ff;">' + serial + '</span>'
+         + '<span style="margin-left:auto;font-size:10px;font-weight:700;color:#d9b3ff;'
+         + 'background:#6A1B9A33;padding:2px 8px;border-radius:4px;border:1px solid #6A1B9A;">'
+         + '🔒 QUARANTINE</span></div>'
+         + '<div style="font-size:11px;color:#b9a6c9;">'
+         + 'Taken off the build — on the injury shelf. Tap to read why.'
+         + (r.quarantine_fault_id ? ' · Fault #' + r.quarantine_fault_id : '')
+         + '</div></div>';
+  }).join('');
+}
+
+function _quarantineTap(serial) {
+  alert('IN QUARANTINE — ' + serial + '\n\n'
+      + 'This unit has been taken OFF the build. A part that had already passed\n'
+      + 'QC was found faulty on the bench, so the unit went to the injury shelf\n'
+      + 'for the Technical Manager to inspect.\n\n'
+      + 'There is nothing to do with it here:\n'
+      + '  \u2022 do NOT build it\n'
+      + '  \u2022 do NOT start a new card on this serial\n'
+      + '  \u2022 its replacement is built on its own card, as a new gun\n\n'
+      + 'The card stays on this screen so the serial cannot be used again by\n'
+      + 'mistake. The office takes it off the list once it is settled.');
+  try { logActivity('QUARANTINE_CARD_TAPPED', { serial: serial, operator: state.operator }, null); } catch (e) {}
 }
 
 async function findBySerial() {
@@ -873,8 +947,14 @@ async function cancelBuildCard() {
     }
     await supabaseClient.from('weapon_builds').delete().eq('id', state.buildId);
     if (unitSerial) {
+      // v1.62 (02/12/2026): the trolley place is cleared too. Without these
+      // two the cancelled card left its place behind on the register for ever
+      // — LIVE had 4 of them on 02/12/2026 (X26 3173 still reading trolley 7
+      // pos 16 from a card cancelled on 27/11, while 7/16 really held X26
+      // 3116). Display only, but the register then contradicts the cards.
       await supabaseClient.from('weapon_serials')
-        .update({ status: 'UNBUILT', checks_done: 0, pct_complete: 0 })
+        .update({ status: 'UNBUILT', checks_done: 0, pct_complete: 0,
+                  trolley_number: null, trolley_position: null })
         .eq('serial_number', unitSerial);
     }
     showToast('✅ Card cancelled and deleted', 'ok');
