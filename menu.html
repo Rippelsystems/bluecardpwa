@@ -8,6 +8,11 @@
 <link rel="manifest" href="manifest.json">
 <!-- ─────────────────────────────────────────────────────────────────────────
   menu.html — front page on the tablets (v1.9, 25 Nov 2026)
+  v1.23 (08/12/2026): button 6, FIRST ARTICLE INSPECTIONS → fai/fai.html
+  (QMS-FAI-01, v1.0). A function of its own in its own folder (fai/); it reads
+  only the fai_ tables and nothing of the Blue Card. Added: the tile, its
+  colour and its line in PAGEV. Buttons 1 to 5, their links and their page
+  versions are exactly as they were in v1.22.
   v1.22 (02/12/2026): index.html bumped to v1.62 in PAGEV (quarantined cards
   listed apart on the resume screen; cancelling a card now clears the trolley
   place off the register as well).
@@ -77,6 +82,7 @@
     2. Goods Receiving   → receiving.html
     3. Component Count   → count.html
     4. X-Ray Reports     → xray.html
+    6. First Article Inspections → fai/fai.html   (v1.23)
   ?env=test is passed on to Goods Receiving and Component Count (Blue Card and
   the X-Ray page have no TEST — both read the LIVE Blue Card database).
 ──────────────────────────────────────────────────────────────────────────── -->
@@ -143,6 +149,7 @@
   .t3 .num{ background:#1B5E20; }
   .t4 .num{ background:#4E342E; }
   .t5 .num{ background:#00695C; }
+  .t6 .num{ background:#6A1B9A; }   /* First Article Inspections (v1.23) */
   .name{ font-size:21px; font-weight:800; }
   .what{ color:#8fa3c0; font-size:14px; margin-top:4px; line-height:1.35; }
   .foot{ color:#4a6a8a; font-size:11px; margin-top:28px; text-align:center; }
@@ -154,7 +161,7 @@
 </head>
 <body>
 <div class="wrap">
-  <span class="file">menu.html v1.22</span>
+  <span class="file">menu.html v1.23</span>
   <div class="test" id="testbar" hidden>⚠ TEST MODE — Goods Receiving and Component Count use the TEST database</div>
   <div class="brand">RIPPEL EFFECT SYSTEMS</div>
   <h1>RIPPEL <span>MATRIX</span></h1>
@@ -186,10 +193,15 @@
       <div><div class="name">X-Ray Reports</div>
         <div class="what">Type the engraved serial against each casting on a Gammex report</div></div>
     </a>
+    <a class="tile t6" href="fai/fai.html" id="go-fai">
+      <div class="num">6</div>
+      <div><div class="name">First Article Inspections</div>
+        <div class="what">Inspect a first article at the supplier against the stamped drawing &mdash; works without internet</div></div>
+    </a>
   </div>
 
   <div class="foot">Use the tablet's back button to return to this menu.</div>
-  <div class="ver">v1.22 &middot; 02 Dec 2026</div>
+  <div class="ver">v1.23 &middot; 08 Dec 2026</div>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
@@ -206,7 +218,8 @@
       'go-acceptance':{ page: 'acceptance.html', v: 'ca1.6', test: false },
       'go-receiving': { page: 'receiving.html',  v: '1.3',   test: true  },
       'go-count':     { page: 'count.html',      v: '1.4',   test: true  },
-      'go-xray':      { page: 'xray.html',       v: '1.4',   test: false }
+      'go-xray':      { page: 'xray.html',       v: '1.4',   test: false },
+      'go-fai':       { page: 'fai/fai.html',  v: '1.0',   test: false }
     };
     // carry ?env=test through to Goods Receiving and Component Count (Blue Card
     // and the X-Ray page are LIVE only)
