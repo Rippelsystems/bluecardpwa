@@ -1,0 +1,1086 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#1F3864">
+<title>First Article Inspections — Rippel Matrix</title>
+<!-- ─────────────────────────────────────────────────────────────────────────
+  fai/fai.html — FIRST ARTICLE INSPECTIONS on the tablet   (v1.0, 8 Dec 2026)
+  QMS-FAI-01 — First Article Inspection Report.
+
+  THE FILE IS CALLED fai.html, NOT index.html, ON PURPOSE: so it can never be
+  put over the Blue Card's index.html by mistake when it is loaded to GitHub.
+
+  A FUNCTION OF ITS OWN. It lives in its own folder (fai/) with its own
+  offline worker (fai/fai-sw.js, which can only ever serve this folder). It reads
+  and writes only the fai_ tables. NOTHING of the Blue Card is read, written
+  or loaded differently because of it. The only shared files are
+  js/supabase.js and js/sitegate.js, which are used exactly as they are.
+
+  WHAT IT DOES
+  The inspections are PREPARED in Matrix (QUALITY → First Article
+  Inspections) from the stamped datapack drawings. Here Michiel:
+    1. logs in with his own Matrix PIN (role needs "First Article
+       Inspections" in Admin → Permissions — the same key as the Matrix
+       screen);
+    2. gets the prepared inspections AND their drawings onto the tablet
+       ("Get the latest for a visit" — done by itself at login when there is
+       internet);
+    3. at the supplier opens an inspection: the drawing (zoom with two
+       fingers or the buttons) and the report — the eight check items
+       (YES / NO / N/A), the dimensional checks A to Z (measurement,
+       ACCEPT / REJECT, comment), the overall result and the remarks;
+    4. signs it off with his PIN.
+
+  WITH NO INTERNET
+  Everything he fetched before he left is on the tablet. Every change is
+  saved on the tablet AT ONCE and sent to the server when there is internet
+  again (by itself, or with "Send to the server"). A report signed with no
+  internet keeps the time he signed. The same inspection is never saved
+  twice: the whole report is sent each time and the server keeps the last.
+
+  WHAT IS KEPT ON THE TABLET, AND HOW
+  The inspections and the drawing pictures are kept LOCKED with his PIN
+  (AES-GCM, key made from the PIN). Without the PIN the tablet's copy cannot
+  be read, and with no internet the PIN is checked by opening that copy.
+  If his PIN is changed in Matrix while the tablet still holds work that was
+  not sent, the page asks for the previous PIN once, to unlock that work.
+  A 4-digit PIN can be found by trying: this stops a casual look, not a
+  determined one — the tablet itself must still be looked after.
+
+  WRITES go through tablet_fai_save, which checks the PIN and the permission
+  on the server every time. The drawing comes through
+  tablet_fai_drawing_page, the same.
+  LIVE only (js/supabase.js). Needs fai_setup_8Dec.sql and
+  fai_tablet_functions_8Dec.sql on the database.
+──────────────────────────────────────────────────────────────────────────── -->
+<!-- ── SITE ACCESS GATE (same as index.html — see js/sitegate.js) ── -->
+<style>
+  html.bcds-locked body > *:not(#bcds-gate) { display: none !important; }
+  #bcds-gate { position: fixed; inset: 0; z-index: 99999; background: #0a1628;
+    display: flex; align-items: center; justify-content: center; padding: 24px;
+    font-family: system-ui, sans-serif; }
+  #bcds-gate .bcds-card { width: 100%; max-width: 360px; background: #111f38;
+    border: 1px solid #1e3354; border-radius: 14px; padding: 28px 24px; }
+  #bcds-gate .bcds-brand { color: #4a9eff; font-size: 10px; font-weight: 700;
+    letter-spacing: 0.18em; text-align: center; }
+  #bcds-gate .bcds-title { color: #fff; font-size: 26px; font-weight: 800;
+    text-align: center; margin-top: 8px; }
+  #bcds-gate .bcds-sub { color: #6f86a8; font-size: 12px; text-align: center;
+    margin: 4px 0 22px; }
+  #bcds-gate label { display: block; color: #8fa3c0; font-size: 11px; font-weight: 700;
+    letter-spacing: 0.08em; margin-bottom: 6px; }
+  #bcds-gate input { width: 100%; box-sizing: border-box; padding: 13px 14px;
+    font-size: 16px; border-radius: 8px; border: 1px solid #1e3354; background: #f1f3f6;
+    color: #0a1628; outline: none; }
+  #bcds-gate #bcds-err { color: #ff6b6b; font-size: 12px; font-weight: 600;
+    min-height: 18px; margin: 8px 0 4px; text-align: center; }
+  #bcds-gate button { width: 100%; padding: 13px; font-size: 15px; font-weight: 700;
+    border: none; border-radius: 8px; background: #1a6cf0; color: #fff; cursor: pointer; }
+  #bcds-gate button:disabled { opacity: 0.6; }
+  #bcds-gate .bcds-note { color: #4a6a8a; font-size: 11px; text-align: center; margin-top: 12px; }
+</style>
+<script>
+  (function () {
+    var ok = false;
+    try { var v = JSON.parse(localStorage.getItem('bcds_site_access_v1') || 'null'); ok = !!(v && v.until > Date.now()); } catch (e) {}
+    if (!ok) document.documentElement.classList.add('bcds-locked');
+  })();
+</script>
+<style>
+  :root{
+    --navy:#1F3864; --green:#1B5E20; --amber:#E65100; --red:#B71C1C; --teal:#00695C;
+    --bg:#F2F4F7; --panel:#FFFFFF; --border:#D8DEE8; --text:#1A2333; --muted:#6B7688;
+  }
+  *{ box-sizing:border-box; }
+  html,body{ margin:0; padding:0; height:100%; background:var(--bg);
+    font-family:"Segoe UI",Roboto,Arial,sans-serif; color:var(--text);
+    -webkit-tap-highlight-color:transparent; overscroll-behavior:none; }
+  #app{ height:100vh; height:100dvh; display:flex; flex-direction:column; }
+  header{ background:var(--navy); color:#fff; padding:12px 18px; display:flex;
+    align-items:center; gap:14px; position:relative; flex:0 0 auto; }
+  header .titles{ flex:1; min-width:0; }
+  header h1{ margin:0; font-size:19px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  header .sub{ font-size:12px; color:#A8C4E0; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  header .who{ font-size:13px; color:#C8D6EA; text-align:right; }
+  header .file{ position:absolute; top:3px; right:8px; font-size:9px; color:#8DA2C2; }
+  header button{ background:rgba(255,255,255,.14); border:none; color:#fff;
+    font-size:15px; font-weight:600; padding:10px 15px; border-radius:8px; }
+  .envbar{ text-align:center; font-weight:700; font-size:13px; padding:5px; color:#fff; flex:0 0 auto; }
+  .env-on{ background:var(--green); } .env-off{ background:var(--amber); }
+  main{ flex:1 1 auto; overflow:auto; padding:16px 18px 24px; width:100%; }
+  main .in{ max-width:1200px; margin:0 auto; }
+  .label{ font-size:12px; font-weight:700; color:var(--muted); text-transform:uppercase;
+    letter-spacing:.6px; margin:16px 0 8px 2px; }
+  .card{ background:var(--panel); border:1px solid var(--border); border-radius:12px;
+    padding:14px 16px; margin-bottom:12px; }
+  .empty{ text-align:center; color:var(--muted); margin-top:40px; font-size:16px; line-height:1.5; }
+  .err{ background:#FDECEA; border:1px solid var(--red); color:var(--red);
+    padding:12px 16px; border-radius:8px; font-size:15px; margin-bottom:12px; white-space:pre-line; }
+  .warn{ background:#FFF4E5; border:1px solid var(--amber); color:#8A3B00;
+    padding:12px 16px; border-radius:8px; font-size:15px; margin-bottom:12px; white-space:pre-line; }
+  .info{ background:#EAF0FA; border:1px solid #B9CBE6; color:var(--navy);
+    padding:12px 16px; border-radius:8px; font-size:14px; margin-bottom:12px; white-space:pre-line; }
+  .spin{ text-align:center; color:var(--muted); margin-top:50px; font-size:16px; }
+
+  /* login — as on the other tablet pages */
+  .names{ display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:12px; }
+  .name{ background:var(--panel); border:2px solid var(--border); border-radius:12px;
+    padding:18px 10px; text-align:center; font-size:17px; font-weight:700; }
+  .pinwrap{ display:flex; flex-direction:column; align-items:center; margin-top:10px; }
+  .dots{ display:flex; gap:14px; margin:14px 0 22px; }
+  .dot{ width:18px; height:18px; border-radius:50%; border:2px solid var(--navy); }
+  .dot.f{ background:var(--navy); }
+  .keys{ display:grid; grid-template-columns:repeat(3,84px); gap:14px; }
+  .key{ height:72px; border-radius:14px; border:1px solid var(--border); background:var(--panel);
+    font-size:26px; font-weight:600; color:var(--text); }
+  .key.s{ font-size:14px; color:var(--muted); }
+  @media (max-height: 760px){ .keys{ grid-template-columns:repeat(3,76px); gap:10px; } .key{ height:58px; font-size:23px; } }
+
+  /* list */
+  .rep{ background:var(--panel); border:2px solid var(--border); border-radius:12px;
+    padding:14px 16px; margin-bottom:10px; display:flex; align-items:center; gap:12px; }
+  .rep:active{ border-color:var(--navy); }
+  .rep .grow{ flex:1; min-width:0; }
+  .rep .main{ font-size:18px; font-weight:800; }
+  .rep .meta{ font-size:13px; color:var(--muted); margin-top:3px; }
+  .badge{ font-size:12px; font-weight:700; padding:6px 10px; border-radius:14px; color:#fff; white-space:nowrap; }
+  .b-prep{ background:#1565C0; } .b-prog{ background:var(--amber); } .b-sign{ background:var(--green); }
+  .b-send{ background:var(--red); } .b-grey{ background:#ECEFF1; color:var(--text); } .b-draw{ background:var(--teal); }
+  .btn{ border:none; border-radius:10px; padding:14px 18px; font-size:17px; font-weight:700; }
+  .go{ background:var(--green); color:#fff; } .sec{ background:#ECEFF1; color:var(--text); }
+  .blue{ background:#1565C0; color:#fff; } .redb{ background:var(--red); color:#fff; }
+  .btn:disabled{ opacity:.45; }
+  .tools{ display:flex; gap:10px; flex-wrap:wrap; margin-bottom:10px; }
+
+  /* the inspection */
+  .seg{ display:flex; gap:6px; }
+  .seg button{ flex:1; padding:10px 6px; font-size:14px; font-weight:700; border-radius:8px;
+    border:2px solid var(--border); background:#fff; color:var(--text); }
+  .seg button.on{ border-color:var(--navy); background:#EAF0FA; color:var(--navy); }
+  .viewbar{ flex:0 0 auto; background:#fff; border-bottom:1px solid var(--border); padding:8px 18px; }
+  .viewbar .seg{ max-width:520px; margin:0 auto; }
+  .work{ flex:1 1 auto; min-height:0; display:flex; }
+  .pane{ min-width:0; min-height:0; overflow:auto; }
+  .pane.form{ flex:1 1 50%; padding:14px 16px 20px; }
+  .pane.draw{ flex:1 1 50%; display:flex; flex-direction:column; background:#8A939E; overflow:hidden; }
+  .work.v-form .pane.draw{ display:none; } .work.v-draw .pane.form{ display:none; }
+  @media (orientation: portrait){ .work.v-both{ flex-direction:column; } }
+  .dtools{ flex:0 0 auto; background:#37474F; padding:6px 8px; display:flex; gap:6px; align-items:center; }
+  .dtools button{ background:rgba(255,255,255,.16); border:none; color:#fff; font-size:15px; font-weight:700;
+    padding:9px 13px; border-radius:8px; }
+  .dtools .pg{ color:#fff; font-size:13px; font-weight:700; margin-left:auto; }
+  .dscroll{ flex:1 1 auto; overflow:auto; touch-action:pan-x pan-y; }
+  .dscroll img{ display:block; background:#fff; }
+  .dmsg{ color:#fff; text-align:center; padding:40px 20px; font-size:15px; }
+  .grid2{ display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px 16px; }
+  @media (max-width: 620px){ .grid2{ grid-template-columns:1fr; } }
+  .fld .k{ font-size:11px; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:.5px; }
+  .fld .v{ font-size:16px; font-weight:700; margin-top:3px; min-height:22px; word-break:break-word; }
+  .fld input, .fld select, textarea{ width:100%; font-size:17px; font-weight:600; padding:10px 12px; margin-top:3px;
+    border:2px solid var(--border); border-radius:8px; background:#fff; color:var(--navy); font-family:inherit; }
+  .fld input:focus, .fld select:focus, textarea:focus, .dim input:focus{ border-color:var(--navy); outline:none; }
+  input:disabled, select:disabled, textarea:disabled{ background:#F2F4F7; color:var(--text); opacity:1; }
+  .chk{ display:flex; align-items:center; gap:10px; padding:7px 0; border-bottom:1px solid #EEF1F5; }
+  .chk:last-child{ border-bottom:none; }
+  .chk .n{ flex:1; font-size:16px; font-weight:700; }
+  .tri{ display:flex; gap:6px; }
+  .tri button{ min-width:64px; padding:11px 8px; font-size:14px; font-weight:800; border-radius:8px;
+    border:2px solid var(--border); background:#fff; color:var(--muted); }
+  .tri button.on.yes, .two button.on.acc{ background:var(--green); border-color:var(--green); color:#fff; }
+  .tri button.on.no,  .two button.on.rej{ background:var(--red); border-color:var(--red); color:#fff; }
+  .tri button.on.na{ background:#546E7A; border-color:#546E7A; color:#fff; }
+  .dim{ display:grid; grid-template-columns:34px minmax(90px,1fr) auto minmax(110px,1.4fr); gap:8px;
+    align-items:center; padding:6px 0; border-bottom:1px solid #EEF1F5; }
+  .dim:last-child{ border-bottom:none; }
+  .dim .l{ font-size:18px; font-weight:800; color:var(--navy); text-align:center; }
+  .dim input{ width:100%; font-size:16px; font-weight:600; padding:9px 10px; border:2px solid var(--border);
+    border-radius:8px; color:var(--navy); background:#fff; font-family:inherit; }
+  .two{ display:flex; gap:5px; }
+  .two button{ padding:10px 9px; font-size:13px; font-weight:800; border-radius:8px; border:2px solid var(--border);
+    background:#fff; color:var(--muted); }
+  .dimhead{ font-size:11px; font-weight:700; color:var(--muted); text-transform:uppercase; }
+  .big2{ display:flex; gap:10px; }
+  .big2 button{ flex:1; padding:16px; font-size:18px; font-weight:800; border-radius:10px; border:2px solid var(--border);
+    background:#fff; color:var(--muted); }
+  .big2 button.on.acc{ background:var(--green); border-color:var(--green); color:#fff; }
+  .big2 button.on.rej{ background:var(--red); border-color:var(--red); color:#fff; }
+  textarea{ min-height:150px; resize:vertical; font-weight:500; }
+  .docref{ font-size:12px; color:var(--muted); text-align:center; margin:10px 0 4px; }
+  .bar{ flex:0 0 auto; background:#fff; border-top:1px solid var(--border); padding:10px 18px;
+    display:flex; gap:12px; align-items:center; }
+  .bar .msg{ flex:1; font-size:14px; font-weight:700; min-width:0; }
+  .m-ok{ color:var(--green); } .m-wait{ color:var(--amber); } .m-err{ color:var(--red); }
+  .toast{ position:fixed; top:84px; left:50%; transform:translateX(-50%); z-index:60; max-width:92%;
+    box-shadow:0 4px 18px rgba(0,0,0,.25); }
+  .veil{ position:fixed; inset:0; background:rgba(10,22,40,.6); z-index:50; display:flex; align-items:center;
+    justify-content:center; padding:16px; }
+  .dlg{ background:#fff; border-radius:14px; padding:20px 22px; width:100%; max-width:460px; max-height:94vh; overflow:auto; }
+  .dlg h2{ margin:0 0 8px; font-size:20px; color:var(--navy); }
+  .dlg p{ margin:6px 0; font-size:15px; line-height:1.4; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="../js/supabase.js?v=1.0"></script>
+<script src="../js/sitegate.js?v=1.0"></script>
+<script>
+"use strict";
+// ─── SET-UP ──────────────────────────────────────────────────────────────────
+// LIVE only — the tablets have no TEST for this page (js/supabase.js).
+const FAI_VERSION = "1.0";
+const DOC_CODE = "QMS-FAI-01";
+const PERMISSION = "First Article Inspections";       // = the Matrix Permissions key
+const CALL_TIMEOUT = window.__faiTimeout || 20000;
+const LOGIN_TIMEOUT = window.__faiLoginTimeout || 8000;   // then the tablet's own copy is tried
+const IDLE_MINUTES = 10;            // on the lists
+const IDLE_WORK_MINUTES = 45;       // with an inspection open (he is measuring, not tapping)
+const SIGNED_DAYS = 14;             // signed reports stay on the list this long
+const KDF_ROUNDS = window.__faiKdfRounds || 150000;
+const db = window.__faiDb || window.supabase.createClient(
+  SUPABASE_URL, SUPABASE_ANON_KEY,
+  { auth: { persistSession: false, autoRefreshToken: false, storageKey: "fai-live" } });
+
+const CHECKS = [
+  ["chk_inspection_sheets",   "Inspection sheets"],
+  ["chk_material_cert",       "Material cert."],
+  ["chk_heat_treatment_cert", "Heat treatment cert."],
+  ["chk_visual",              "Visual"],
+  ["chk_fit_mating_part",     "Fit Mating part"],
+  ["chk_functional",          "Functional"],
+  ["chk_gauge",               "Gauge"],
+  ["chk_drawing_revision",    "Drawing revision"],
+];
+const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
+const ROW_COLS = "id, status, product, contract, drawing_no, description, drawing_revision, " +
+  "drawing_sha256, drawing_pages, part_serial_no, supplier, prepared_by, inspection_date, " +
+  "inspected_by, operation, operations_qty, batch_no, " + CHECKS.map(c => c[0]).join(", ") +
+  ", result, remarks, signed_by, signed_at, doc_code, doc_revision";
+const EDIT_KEYS = ["inspection_date", "supplier", "operation", "operations_qty", "batch_no",
+                   ...CHECKS.map(c => c[0]), "result", "remarks"];
+
+// ─── STATE ───────────────────────────────────────────────────────────────────
+const S = {
+  screen: "names", names: null, namesErr: "", user: null, pin: "", pinErr: "", busy: "",
+  key: null, online: true, recs: {}, suppliers: [], listMsg: "", listErr: "",
+  rec: null, view: "both", zoom: null, page: 1, pageUrls: {}, recover: null,
+};
+
+// ─── HELPERS ─────────────────────────────────────────────────────────────────
+const $ = (h) => { document.getElementById("app").innerHTML = h; };
+const el = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const pad2 = (n) => String(n).padStart(2, "0");
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; };
+const ddmmyyyy = (s) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || "")); return m ? `${m[3]}/${m[2]}/${m[1]}` : ""; };
+const hhmm = (t) => { try { const d = new Date(t); return isNaN(d) ? "" : `${pad2(d.getHours())}:${pad2(d.getMinutes())}`; } catch (e) { return ""; } };
+const when = (t) => { try { const d = new Date(t); return isNaN(d) ? "" : `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)} ${hhmm(t)}`; } catch (e) { return ""; } };
+function withTimeout(p, ms = CALL_TIMEOUT) {
+  return Promise.race([Promise.resolve(p), new Promise((_, rej) =>
+    setTimeout(() => rej(new Error("No answer from the database (no internet?)")), ms))]);
+}
+// a call that failed because there is no connection (not because the server said no)
+const isNetErr = (e) => /failed to fetch|networkerror|load failed|no answer from the database|network request failed|fetch/i
+  .test(String((e && e.message) || e || ""));
+function toast(m, kind) {
+  document.querySelectorAll(".toast").forEach(x => x.remove());
+  const w = document.createElement("div"); w.className = (kind || "warn") + " toast";
+  w.textContent = m; document.body.appendChild(w); setTimeout(() => w.remove(), 5200);
+}
+function setOnline(v) {
+  if (S.online === v) return;
+  S.online = v;
+  const b = el("envbar"); if (b) { b.className = "envbar " + (v ? "env-on" : "env-off"); b.textContent = envText(); }
+}
+const envText = () => S.online ? "✓ LIVE — Production database"
+  : "⚠ NO INTERNET — working on this tablet; it is sent when there is internet again";
+function header(title, sub, back) {
+  return `
+    <div class="envbar ${S.online ? "env-on" : "env-off"}" id="envbar">${envText()}</div>
+    <header>
+      <span class="file">fai/fai.html v${FAI_VERSION}</span>
+      ${back ? `<button onclick="${back}">${back === "toMenu()" ? "‹ Menu" : "‹ Back"}</button>` : ""}
+      <div class="titles"><h1>${esc(title)}</h1><div class="sub">${esc(sub || "")}</div></div>
+      ${S.user && S.key ? `<div class="who">${esc(S.user.username)}<br><a style="color:#A8C4E0" href="#" onclick="logout();return false">Log out</a></div>` : ""}
+    </header>`;
+}
+function toMenu() { location.href = "../menu.html"; }
+
+// ─── THE TABLET'S OWN COPY (IndexedDB), LOCKED WITH THE PIN ──────────────────
+// One small table of key → value. What is personal work — the inspections,
+// the drawing pages, the supplier list — is stored encrypted (AES-GCM) with a
+// key made from the PIN (PBKDF2). Only two things are stored in the open: the
+// list of names for the login screen, and per person the salt, a test piece
+// and how many inspections are still to be sent.
+let _idb = null;
+function idb() {
+  if (_idb) return _idb;
+  _idb = new Promise((res, rej) => {
+    const r = indexedDB.open("fai-visit", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("kv");
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error || new Error("This tablet cannot keep a copy (storage is off)."));
+  });
+  return _idb;
+}
+async function kv(mode, fn) {
+  const d = await idb();
+  return new Promise((res, rej) => {
+    const tx = d.transaction("kv", mode), st = tx.objectStore("kv");
+    let out; const rq = fn(st);
+    if (rq) rq.onsuccess = () => { out = rq.result; };
+    tx.oncomplete = () => res(out);
+    tx.onerror = tx.onabort = () => rej(tx.error || new Error("The tablet's copy could not be written."));
+  });
+}
+const kvGet = (k) => kv("readonly", st => st.get(k));
+const kvPut = (k, v) => kv("readwrite", st => { st.put(v, k); });
+const kvDel = (k) => kv("readwrite", st => { st.delete(k); });
+const kvKeys = (prefix) => kv("readonly", st => st.getAllKeys(IDBKeyRange.bound(prefix, prefix + "￿")));
+const uKey = (u) => String(u || "").trim().toLowerCase();
+const vaultKey = (u) => "vault:" + uKey(u);
+const recPrefix = (u) => "rec:" + uKey(u) + ":";
+
+const enc8 = new TextEncoder(), dec8 = new TextDecoder();
+async function makeKey(pin, salt) {
+  const base = await crypto.subtle.importKey("raw", enc8.encode(String(pin)), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({ name: "PBKDF2", salt, iterations: KDF_ROUNDS, hash: "SHA-256" },
+    base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+}
+async function seal(key, obj) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, enc8.encode(JSON.stringify(obj)));
+  return { iv, ct };
+}
+async function unseal(key, box) {
+  const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: box.iv }, key, box.ct);
+  return JSON.parse(dec8.decode(pt));
+}
+async function putRec(name, obj) { await kvPut(recPrefix(S.user.username) + name, await seal(S.key, obj)); }
+async function getRec(name) {
+  const box = await kvGet(recPrefix(S.user.username) + name);
+  return box ? unseal(S.key, box) : null;
+}
+const delRec = (name) => kvDel(recPrefix(S.user.username) + name);
+async function wipeUser(u) { for (const k of await kvKeys(recPrefix(u))) await kvDel(k); await kvDel(vaultKey(u)); }
+async function newVault(u, pin) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const key = await makeKey(pin, salt);
+  await kvPut(vaultKey(u), { salt, check: await seal(key, { ok: true }), dirty: 0, at: Date.now() });
+  return key;
+}
+// the key when `pin` opens this person's copy, else null
+async function openVault(u, pin) {
+  const v = await kvGet(vaultKey(u));
+  if (!v) return null;
+  try { const key = await makeKey(pin, v.salt); const t = await unseal(key, v.check); return t && t.ok ? key : null; }
+  catch (e) { return null; }
+}
+async function setDirtyCount() {
+  const v = await kvGet(vaultKey(S.user.username)); if (!v) return;
+  v.dirty = Object.values(S.recs).filter(r => r.local && r.local.dirty).length;
+  await kvPut(vaultKey(S.user.username), v);
+}
+
+// ─── IDLE LOG-OUT (shared tablet) ────────────────────────────────────────────
+let idleTimer = null;
+function touch() {
+  clearTimeout(idleTimer);
+  if (!S.user || !S.key) return;
+  const mins = S.screen === "work" ? IDLE_WORK_MINUTES : IDLE_MINUTES;
+  idleTimer = setTimeout(() => logout("Logged out after " + mins + " minutes without use. " +
+    "Nothing is lost — what was filled in is on this tablet."), mins * 60000);
+}
+["pointerdown", "keydown"].forEach(e => document.addEventListener(e, touch, { passive: true }));
+async function logout(msg) {
+  try { await flushLocal(); } catch (e) { /* it was saved on every change already */ }
+  dropPageUrls();
+  Object.assign(S, { user: null, pin: "", key: null, recs: {}, rec: null, screen: "names",
+                     pinErr: msg || "", busy: "", recover: null });
+  loadNames();
+}
+
+// ─── RENDER ──────────────────────────────────────────────────────────────────
+function render() {
+  ({ names: rNames, pin: rPin, recover: rRecover, list: rList, work: rWork })[S.screen]();
+  touch();
+}
+
+// 1. who ─────────────────────────────────────────────────────────────────────
+async function loadNames() {
+  S.names = null; S.screen = "names"; render();
+  let names = null, err = "";
+  try {
+    const [u, p] = await withTimeout(Promise.all([
+      db.from("users").select("username, role").eq("active", true).order("username"),
+      db.from("role_permissions").select("role").eq("button_name", PERMISSION).eq("allowed", true),
+    ]), LOGIN_TIMEOUT);
+    if (u.error) throw u.error;
+    if (p.error) throw p.error;
+    const ok = new Set((p.data || []).map(r => r.role)); ok.add("Admin");
+    names = (u.data || []).filter(x => ok.has(x.role)).map(x => ({ username: x.username }));
+    setOnline(true);
+    try { await kvPut("names", names); } catch (e) { /* the list is only a convenience */ }
+  } catch (e) {
+    // no internet: the people who have work on this tablet
+    try {
+      const kept = (await kvGet("names")) || [];
+      const have = new Set((await kvKeys("vault:")).map(k => String(k).slice(6)));
+      names = kept.filter(n => have.has(uKey(n.username)));
+      if (isNetErr(e)) setOnline(false);
+      if (!names.length) err = isNetErr(e)
+        ? "There is no internet and nothing has been fetched onto this tablet yet.\nLog in once where there is internet, before the visit."
+        : "Could not load names: " + (e.message || e);
+    } catch (e2) { names = []; err = "Could not load names: " + (e.message || e); }
+  }
+  S.names = names; S.namesErr = err;
+  if (S.screen === "names") render();
+}
+function rNames() {
+  const list = S.names === null ? `<div class="spin">Loading…</div>`
+    : S.names.length ? `<div class="names">${S.names.map((u, i) =>
+        `<div class="name" onclick="pickUser(${i})">${esc(u.username)}</div>`).join("")}</div>`
+    : S.namesErr ? "" : `<div class="empty">No one may do First Article Inspections yet.<br>
+        Give the role “${PERMISSION}” in Matrix → Admin → Permissions.</div>`;
+  $(header("First Article Inspections", "Who is inspecting?", "toMenu()") + `<main><div class="in">
+      ${S.pinErr ? `<div class="info">${esc(S.pinErr)}</div>` : ""}
+      ${S.namesErr ? `<div class="err">${esc(S.namesErr)}<br><br>
+        <button class="btn sec" onclick="loadNames()">Try again</button></div>` : ""}
+      ${S.names && S.names.length ? `<div class="label">Tap your name</div>` : ""}${list}</div></main>`);
+}
+function pickUser(i) {
+  S.user = { username: S.names[i].username };
+  S.pin = ""; S.pinErr = ""; S.screen = "pin"; render();
+}
+
+// 2. PIN ─────────────────────────────────────────────────────────────────────
+function pinPad(onKey) {
+  return `<div class="keys">
+     ${[1,2,3,4,5,6,7,8,9].map(n => `<button class="key" onclick="${onKey}('${n}')">${n}</button>`).join("")}
+     <button class="key s" onclick="${onKey}('C')">Clear</button>
+     <button class="key" onclick="${onKey}('0')">0</button>
+     <button class="key s" onclick="${onKey}('B')">⌫</button></div>`;
+}
+function rPin() {
+  const dots = [0, 1, 2, 3].map(i => `<div class="dot ${i < S.pin.length ? "f" : ""}"></div>`).join("");
+  $(header("First Article Inspections", "Enter your Matrix PIN", "backToNames()") + `<main><div class="in">
+     <div class="pinwrap">
+       <div style="font-size:20px;font-weight:700">${esc(S.user.username)}</div>
+       <div class="dots">${dots}</div>
+       ${S.busy ? `<div class="spin" style="margin:10px 0 24px">${esc(S.busy)}</div>` : pinPad("pinKey")}
+       <div style="color:var(--red);font-weight:600;margin-top:16px;min-height:22px;text-align:center">${esc(S.pinErr)}</div>
+     </div></div></main>`);
+}
+function backToNames() { S.user = null; S.pin = ""; S.busy = ""; S.screen = "names"; render(); }
+async function pinKey(d) {
+  if (S.busy) return;
+  if (d === "C") { S.pin = ""; return render(); }
+  if (d === "B") { S.pin = S.pin.slice(0, -1); return render(); }
+  if (S.pin.length >= 4) return;
+  S.pin += d; S.pinErr = ""; render();
+  if (S.pin.length < 4) return;
+  const user = S.user.username, pin = S.pin;
+  S.busy = "Checking…"; render();
+  const fail = (m) => { S.pin = ""; S.busy = ""; S.pinErr = m; render(); };
+  let server = null, netDown = false;
+  try {
+    const { data, error } = await withTimeout(
+      db.rpc("tablet_fai_login", { p_username: user, p_pin: pin }), LOGIN_TIMEOUT);
+    if (error) throw error;
+    server = data;
+  } catch (e) {
+    if (!isNetErr(e)) return fail("Could not check the PIN: " + (e.message || e));
+    netDown = true;
+  }
+  try {
+    if (netDown) {                                   // no internet: the tablet's own copy decides
+      setOnline(false);
+      if (!(await kvGet(vaultKey(user))))
+        return fail("There is no internet, and nothing has been fetched onto this tablet for " + user +
+                    ". Log in once where there is internet.");
+      S.busy = "No internet — opening the copy on this tablet…"; render();
+      const key = await openVault(user, pin);
+      if (!key) return fail("Incorrect PIN — try again. (No internet: checked on this tablet.)");
+      return enter(key, { username: user });
+    }
+    setOnline(true);
+    if (!server || !server.ok) return fail("Incorrect PIN — try again.");
+    if (!server.can_inspect) return fail(`${server.role} may not do First Article Inspections.`);
+    S.user = { username: server.username, role: server.role };
+    const had = await kvGet(vaultKey(user));
+    let key = had ? await openVault(user, pin) : null;
+    if (had && !key) {                               // the PIN was changed in Matrix since
+      if (had.dirty > 0) { S.busy = ""; S.recover = { dirty: had.dirty, err: "", old: "" }; S.screen = "recover"; return render(); }
+      await wipeUser(user);
+    }
+    if (!key) key = await newVault(user, pin);
+    return enter(key, S.user);
+  } catch (e) {
+    return fail("This tablet could not open its copy: " + (e.message || e));
+  }
+}
+async function enter(key, user) {
+  S.key = key; S.user = user; S.busy = ""; S.screen = "list"; S.listMsg = ""; S.listErr = "";
+  await loadLocal();
+  render();
+  if (S.online) fetchLatest();
+}
+
+// 2b. the PIN was changed while unsent work is on the tablet ──────────────────
+function rRecover() {
+  const r = S.recover;
+  $(header("First Article Inspections", "Unlock the work on this tablet", "backToNames()") + `<main><div class="in">
+    <div class="warn"><b>Your PIN is correct, but it has changed since this tablet was last used.</b>
+This tablet holds ${r.dirty} inspection(s) that were filled in and NOT yet sent to the server. They are locked with your PREVIOUS PIN.
+
+Enter your PREVIOUS PIN once to unlock them. They are then kept under your new PIN and sent.</div>
+    <div class="pinwrap">
+      <div class="dots">${[0, 1, 2, 3].map(i => `<div class="dot ${i < r.old.length ? "f" : ""}"></div>`).join("")}</div>
+      ${S.busy ? `<div class="spin" style="margin:10px 0 24px">${esc(S.busy)}</div>` : pinPad("oldKey")}
+      <div style="color:var(--red);font-weight:600;margin-top:16px;min-height:22px">${esc(r.err)}</div>
+      <button class="btn redb" style="margin-top:18px" onclick="discardOld()">I do not know it — throw that work away</button>
+    </div></div></main>`);
+}
+async function oldKey(d) {
+  const r = S.recover; if (S.busy) return;
+  if (d === "C") { r.old = ""; return render(); }
+  if (d === "B") { r.old = r.old.slice(0, -1); return render(); }
+  if (r.old.length >= 4) return;
+  r.old += d; r.err = ""; render();
+  if (r.old.length < 4) return;
+  S.busy = "Unlocking…"; render();
+  const user = S.user.username;
+  try {
+    const oldK = await openVault(user, r.old);
+    if (!oldK) { r.old = ""; S.busy = ""; r.err = "That is not the previous PIN."; return render(); }
+    const keys = await kvKeys(recPrefix(user)), plain = [];
+    for (const k of keys) plain.push([k, await unseal(oldK, await kvGet(k))]);
+    const dirty = r.dirty;
+    const newK = await newVault(user, S.pin);
+    for (const [k, obj] of plain) await kvPut(k, await seal(newK, obj));
+    const v = await kvGet(vaultKey(user)); v.dirty = dirty; await kvPut(vaultKey(user), v);
+    S.recover = null;
+    return enter(newK, S.user);
+  } catch (e) { r.old = ""; S.busy = ""; r.err = "Could not unlock: " + (e.message || e); render(); }
+}
+async function discardOld() {
+  if (!confirm(`Throw away the ${S.recover.dirty} inspection(s) on this tablet that were not sent?\n\nThis cannot be undone.`)) return;
+  await wipeUser(S.user.username);
+  const key = await newVault(S.user.username, S.pin);
+  S.recover = null; enter(key, S.user);
+}
+
+// ─── THE WORK ON THE TABLET ──────────────────────────────────────────────────
+// rec = { row: the fai_inspections row, dims: {A:{m,r,c},…},
+//         local: { dirty, at (saved on the tablet), sent, signNow, signedAt, note, pages } }
+async function loadLocal() {
+  S.recs = {}; S.suppliers = [];
+  const pre = recPrefix(S.user.username);
+  for (const k of await kvKeys(pre + "insp:")) {
+    try { const r = await unseal(S.key, await kvGet(k)); if (r && r.row) S.recs[r.row.id] = r; }
+    catch (e) { console.warn("[fai] a record on this tablet could not be read:", k, e); }
+  }
+  try { S.suppliers = (await getRec("suppliers")) || []; } catch (e) { S.suppliers = []; }
+}
+const saveRec = (rec) => putRec("insp:" + rec.row.id, rec);
+async function dropRec(id) {
+  const pre = recPrefix(S.user.username);
+  for (const k of await kvKeys(pre + "page:" + id + ":")) await kvDel(k);
+  await kvDel(pre + "insp:" + id);
+  delete S.recs[id];
+}
+const isOpen = (rec) => rec.row.status === "PREPARED" || rec.row.status === "IN PROGRESS";
+const canEdit = (rec) => isOpen(rec) && !(rec.local && rec.local.signNow);
+
+// GET THE LATEST FOR A VISIT: the inspections waiting, their drawings, the suppliers
+let fetching = false;
+async function fetchLatest(byHand) {
+  if (fetching || !S.key) return;
+  fetching = true; S.listErr = ""; S.listMsg = "Getting the latest from the server…"; drawList();
+  try {
+    await pushAll(true);                                    // what is waiting here goes first
+    const since = new Date(Date.now() - SIGNED_DAYS * 86400000).toISOString();
+    const [a, b, s] = await withTimeout(Promise.all([
+      db.from("fai_inspections").select(ROW_COLS).in("status", ["PREPARED", "IN PROGRESS"]).order("id").limit(1000),
+      db.from("fai_inspections").select(ROW_COLS).eq("status", "SIGNED").gte("signed_at", since).order("id").limit(1000),
+      db.from("suppliers").select("supplier_name").eq("active", true).order("supplier_name").limit(5000),
+    ]));
+    if (a.error) throw a.error;
+    if (b.error) throw b.error;
+    setOnline(true);
+    const rows = [...(a.data || []), ...(b.data || [])];
+    const dims = {};
+    for (let i = 0; i < rows.length; i += 200) {
+      const d = await withTimeout(db.from("fai_dimensions")
+        .select("inspection_id, letter, measurement, result, comment")
+        .in("inspection_id", rows.slice(i, i + 200).map(r => r.id)).limit(20000));
+      if (d.error) throw d.error;
+      (d.data || []).forEach(x => {
+        (dims[x.inspection_id] = dims[x.inspection_id] || {})[x.letter] =
+          { m: x.measurement || "", r: x.result || "", c: x.comment || "" };
+      });
+    }
+    if (!s.error) { S.suppliers = (s.data || []).map(x => x.supplier_name).filter(Boolean); await putRec("suppliers", S.suppliers); }
+    const seen = new Set();
+    for (const row of rows) {
+      seen.add(String(row.id));
+      const old = S.recs[row.id];
+      if (old && old.local && (old.local.dirty || old.local.refused)) continue;   // unsent / refused work here stays
+      const samePic = old && old.row.drawing_sha256 === row.drawing_sha256;
+      const rec = { row, dims: dims[row.id] || {},
+                    local: { dirty: false, at: old && old.local.at, sent: old && old.local.sent,
+                             note: "", pages: samePic ? (old.local.pages || 0) : 0 } };
+      S.recs[row.id] = rec; await saveRec(rec);
+    }
+    for (const id of Object.keys(S.recs)) {                 // gone from the server's list
+      const l = S.recs[id].local || {};
+      // work the server did not take stays here until HE takes it off — never by itself
+      if (!seen.has(String(id)) && !l.dirty && !l.refused) await dropRec(id);
+    }
+    // the drawings of the inspections still to do
+    const need = Object.values(S.recs).filter(r => isOpen(r) && (r.local.pages || 0) < (r.row.drawing_pages || 0));
+    let n = 0, failed = 0;
+    for (const rec of need) {
+      n++;
+      S.listMsg = `Fetching drawing ${n} of ${need.length}: ${rec.row.drawing_no}…`; drawList();
+      try {
+        for (let p = 1; p <= rec.row.drawing_pages; p++) {
+          const { data, error } = await withTimeout(db.rpc("tablet_fai_drawing_page", {
+            p_username: S.user.username, p_pin: S.pin, p_inspection_id: rec.row.id, p_page_no: p }), 60000);
+          if (error) throw error;
+          if (!data || !data.ok) throw new Error((data && data.error) || "no page");
+          await putRec(`page:${rec.row.id}:${p}`, { mime: data.mime, b64: data.b64, width: data.width, height: data.height });
+          rec.local.pages = p;
+        }
+        await saveRec(rec);
+      } catch (e) { failed++; console.warn("[fai] drawing not fetched:", rec.row.id, e); await saveRec(rec); }
+    }
+    await setDirtyCount();
+    const open = Object.values(S.recs).filter(isOpen);
+    const ready = open.filter(r => (r.local.pages || 0) >= (r.row.drawing_pages || 0)).length;
+    S.listMsg = `Up to date ${hhmm(Date.now())} — ${open.length} inspection(s) to do, ${ready} with the drawing on this tablet.`;
+    if (failed) S.listErr = `${failed} drawing(s) could not be fetched — tap “Get the latest for a visit” again before you leave.`;
+  } catch (e) {
+    if (isNetErr(e)) { setOnline(false); S.listMsg = ""; if (byHand) S.listErr = "No internet — the list shows what is on this tablet."; }
+    else { S.listMsg = ""; S.listErr = "Could not get the latest: " + (e.message || e); }
+  }
+  fetching = false;
+  if (S.screen === "list") render();
+}
+
+// SEND: one call per inspection, the whole report each time (safe to repeat)
+function payload(rec) {
+  const d = {};
+  EDIT_KEYS.forEach(k => { d[k] = rec.row[k] === null || rec.row[k] === undefined ? "" : String(rec.row[k]); });
+  d.dims = {};
+  LETTERS.forEach(l => { const x = rec.dims[l] || {}; d.dims[l] = { m: x.m || "", r: x.r || "", c: x.c || "" }; });
+  return d;
+}
+const sending = {};
+async function pushOne(rec) {
+  const id = rec.row.id;
+  if (!rec.local.dirty || sending[id] || !S.key) return;
+  sending[id] = true;
+  const stamp = rec.local.at;
+  try {
+    const { data, error } = await withTimeout(db.rpc("tablet_fai_save", {
+      p_username: S.user.username, p_pin: S.pin, p_inspection_id: id, p_data: payload(rec),
+      p_sign: !!rec.local.signNow, p_signed_at: rec.local.signNow ? rec.local.signedAt : null }), CALL_TIMEOUT * 1.5);
+    if (error) throw error;
+    setOnline(true);
+    if (data && data.ok) {
+      rec.local.note = ""; rec.local.sent = Date.now();
+      rec.row.status = data.status;
+      if (data.signed) { rec.row.signed_by = data.signed_by; rec.row.signed_at = data.signed_at; rec.local.signNow = false; }
+      if (rec.local.at === stamp) rec.local.dirty = false;      // nothing typed meanwhile
+    } else if (data && data.saved) {                             // saved, the sign-off refused
+      rec.local.signNow = false; rec.local.note = data.error || "Not signed.";
+      rec.row.status = data.status || "IN PROGRESS"; rec.local.sent = Date.now();
+      if (rec.local.at === stamp) rec.local.dirty = false;
+      if (S.rec === rec && S.screen === "work") { render(); if (S.view !== "form") showPage(); }   // open it up again
+    } else if (data && (data.status || data.gone)) {             // closed / cancelled / signed elsewhere
+      rec.local.dirty = false; rec.local.signNow = false;
+      if (data.status) rec.row.status = data.status;
+      rec.local.note = "NOT taken by the server: " + (data.error || "the inspection is no longer open.");
+      rec.local.refused = true;
+    } else {
+      rec.local.note = (data && data.error) || "The server did not take it.";
+      if (data && data.auth === false) rec.local.note = "Not sent: your PIN or permission was not accepted by the server. Log out and in again.";
+    }
+  } catch (e) {
+    if (isNetErr(e)) setOnline(false);
+    else rec.local.note = "Not sent: " + (e.message || e);
+  }
+  delete sending[id];
+  try { await saveRec(rec); await setDirtyCount(); } catch (e) { /* kept in memory; saved again on the next change */ }
+  if (S.rec === rec) { showState(); if (!canEdit(rec)) lockForm(); }
+  if (rec.local.dirty && S.online) schedulePush();               // typed on while it was being sent
+}
+async function pushAll(quiet) {
+  for (const rec of Object.values(S.recs)) if (rec.local && rec.local.dirty) await pushOne(rec);
+  if (!quiet && S.screen === "list") render();
+}
+let pushTimer = null;
+function schedulePush() { clearTimeout(pushTimer); pushTimer = setTimeout(() => { if (S.key) pushAll(true); }, 2500); }
+window.addEventListener("online", () => { if (S.key) { setOnline(true); pushAll().then(() => { if (S.screen === "list") render(); }); } });
+window.addEventListener("offline", () => setOnline(false));
+
+// every change is put on the tablet at once (a short wait so typing is not slowed)
+let localTimer = null, localWait = null;
+function changed() {
+  const rec = S.rec; if (!rec) return;
+  rec.local.dirty = true; rec.local.at = Date.now(); rec.local.note = "";
+  if (rec.row.status === "PREPARED") rec.row.status = "IN PROGRESS";
+  if (!rec.row.inspected_by) rec.row.inspected_by = S.user.username;
+  localWait = rec; showState("typing");
+  clearTimeout(localTimer); localTimer = setTimeout(flushLocal, 400);
+}
+async function flushLocal() {
+  clearTimeout(localTimer);
+  const rec = localWait; localWait = null;
+  if (!rec || !S.key) return;
+  try { await saveRec(rec); await setDirtyCount(); if (S.rec === rec) showState(); schedulePush(); }
+  catch (e) { toast("⚠ This tablet could not save: " + (e.message || e), "err"); }
+}
+document.addEventListener("visibilitychange", () => { if (document.hidden) flushLocal(); });
+window.addEventListener("pagehide", () => { flushLocal(); });
+
+// 3. the list ────────────────────────────────────────────────────────────────
+function recLine(rec) {
+  const r = rec.row, l = rec.local || {};
+  const st = l.signNow ? `<span class="badge b-sign">SIGNED on this tablet</span>`
+    : r.status === "SIGNED" ? `<span class="badge b-sign">SIGNED</span>`
+    : r.status === "IN PROGRESS" ? `<span class="badge b-prog">IN PROGRESS</span>`
+    : r.status === "PREPARED" ? `<span class="badge b-prep">TO DO</span>`
+    : `<span class="badge b-grey">${esc(r.status)}</span>`;
+  const pic = !isOpen(rec) ? ""
+    : (l.pages || 0) >= (r.drawing_pages || 0) && r.drawing_pages
+      ? `<span class="badge b-draw">drawing ✓</span>` : `<span class="badge b-grey">no drawing yet</span>`;
+  const send = l.dirty ? `<span class="badge b-send">to send</span>` : "";
+  return `<div class="rep" onclick="openRec(${Number(r.id)})">
+    <div class="grow">
+      <div class="main">${esc(r.drawing_no)} &nbsp;·&nbsp; ${esc(r.description || "")}</div>
+      <div class="meta">No ${esc(r.id)} &nbsp;·&nbsp; ${esc(r.contract || "")}${r.supplier ? " &nbsp;·&nbsp; " + esc(r.supplier) : ""}${
+        r.drawing_revision ? " &nbsp;·&nbsp; Rev " + esc(r.drawing_revision) : ""}${
+        r.signed_at ? " &nbsp;·&nbsp; signed " + esc(when(r.signed_at)) : ""}</div>
+      ${l.note ? `<div class="meta" style="color:var(--red);font-weight:700">${esc(l.note)}</div>` : ""}
+    </div>${pic}${send}${st}</div>`;
+}
+function listBody() {
+  const all = Object.values(S.recs).sort((a, z) => a.row.id - z.row.id);
+  const bad = all.filter(r => r.local && r.local.refused);
+  const todo = all.filter(r => isOpen(r) && !(r.local && (r.local.signNow || r.local.refused)));
+  const done = all.filter(r => !bad.includes(r) && !todo.includes(r)).reverse();
+  const nSend = all.filter(r => r.local && r.local.dirty).length;
+  return `
+    ${S.listErr ? `<div class="err">${esc(S.listErr)}</div>` : ""}
+    ${S.listMsg ? `<div class="info">${esc(S.listMsg)}</div>` : ""}
+    <div class="tools">
+      <button class="btn blue" onclick="fetchLatest(true)" ${fetching ? "disabled" : ""}>⬇ Get the latest for a visit</button>
+      ${nSend ? `<button class="btn redb" onclick="sendNow()">⬆ Send to the server (${nSend})</button>` : ""}
+    </div>
+    <div class="label">To do (${todo.length})</div>
+    ${todo.length ? todo.map(recLine).join("") : `<div class="card" style="color:var(--muted)">Nothing is waiting.
+       Inspections are prepared in Matrix → QUALITY → First Article Inspections.</div>`}
+    ${bad.length ? `<div class="label" style="color:var(--red)">Not taken by the server (${bad.length}) — kept on this tablet</div>` + bad.map(recLine).join("") : ""}
+    ${done.length ? `<div class="label">Signed — last ${SIGNED_DAYS} days (${done.length})</div>` + done.map(recLine).join("") : ""}`;
+}
+function rList() {
+  $(header("First Article Inspections", "Tap the inspection you are doing", "toMenu()") +
+    `<main><div class="in" id="listbody">${listBody()}</div></main>`);
+}
+function drawList() { const b = el("listbody"); if (b && S.screen === "list") b.innerHTML = listBody(); }
+async function sendNow() {
+  S.listErr = ""; S.listMsg = "Sending…"; drawList();
+  await pushAll(true);
+  const left = Object.values(S.recs).filter(r => r.local && r.local.dirty).length;
+  S.listMsg = left ? "" : "Everything on this tablet has been sent to the server.";
+  if (left) S.listErr = S.online ? `${left} inspection(s) could not be sent — see the red line under each.`
+                                 : "No internet — it stays on this tablet and is sent when there is internet again.";
+  render();
+}
+
+// 4. the inspection ──────────────────────────────────────────────────────────
+function openRec(id) {
+  const rec = S.recs[id]; if (!rec) return;
+  dropPageUrls();
+  S.rec = rec; S.screen = "work"; S.page = 1; S.zoom = null;
+  S.view = (rec.local.pages || 0) > 0 ? "both" : "form";
+  if (canEdit(rec) && !rec.row.inspection_date) rec.row.inspection_date = today();   // filled by itself
+  render();
+  if (S.view !== "form") showPage();
+}
+async function closeRec() {
+  await flushLocal(); dropPageUrls();
+  S.rec = null; S.screen = "list"; render();
+  if (S.online) pushAll();
+}
+async function removeRefused() {
+  const rec = S.rec; if (!rec || !rec.local.refused) return;
+  if (!confirm(`Take inspection no ${rec.row.id} (${rec.row.drawing_no}) off this tablet?\n\nWhat was filled in here was NOT taken by the server and will be gone.`)) return;
+  dropPageUrls(); await dropRec(rec.row.id); await setDirtyCount();
+  S.rec = null; S.screen = "list"; render();
+}
+function fldRO(k, v) { return `<div class="fld"><div class="k">${k}</div><div class="v">${esc(v || "—")}</div></div>`; }
+function rWork() {
+  const rec = S.rec, r = rec.row, ro = canEdit(rec) ? "" : "disabled";
+  const sup = [...new Set([r.supplier || "", ...S.suppliers])];
+  const signedBy = rec.local.signNow ? `${S.user.username} — ${when(rec.local.signedAt)} (on this tablet)`
+    : r.signed_at ? `${r.signed_by || ""} — ${when(r.signed_at)}` : "Signed with your PIN at sign-off";
+  const checks = CHECKS.map(([k, name]) => `<div class="chk"><div class="n">${name}</div>
+      <div class="tri" id="tri-${k}">${[["YES", "yes"], ["NO", "no"], ["N/A", "na"]].map(([v, c]) =>
+        `<button class="${c} ${r[k] === v ? "on" : ""}" ${ro} onclick="setChk('${k}','${v}')">${v}</button>`).join("")}</div></div>`).join("");
+  const dims = LETTERS.map(l => { const d = rec.dims[l] || {}; return `<div class="dim">
+      <div class="l">${l}</div>
+      <input ${ro} value="${esc(d.m || "")}" placeholder="measured" autocomplete="off" autocapitalize="off" spellcheck="false"
+             oninput="setDim('${l}','m',this.value)">
+      <div class="two" id="two-${l}">
+        <button class="acc ${d.r === "ACCEPT" ? "on" : ""}" ${ro} onclick="setDimR('${l}','ACCEPT')">ACCEPT</button>
+        <button class="rej ${d.r === "REJECT" ? "on" : ""}" ${ro} onclick="setDimR('${l}','REJECT')">REJECT</button></div>
+      <input ${ro} value="${esc(d.c || "")}" placeholder="comment" autocomplete="off" oninput="setDim('${l}','c',this.value)">
+    </div>`; }).join("");
+  $(header(`${r.drawing_no} · ${r.description || ""}`,
+           `Inspection no ${r.id} · ${r.contract || ""}${r.drawing_revision ? " · Rev " + r.drawing_revision : ""}`,
+           "closeRec()") + `
+    <div class="viewbar"><div class="seg" id="viewseg">
+      ${[["form", "📋 Report"], ["both", "Both"], ["draw", "📐 Drawing"]].map(([v, t]) =>
+        `<button data-v="${v}" class="${S.view === v ? "on" : ""}" onclick="setView('${v}')">${t}</button>`).join("")}
+    </div></div>
+    <div class="work v-${S.view}" id="work">
+      <div class="pane draw">
+        <div class="dtools">
+          <button onclick="zoomFit()">Fit</button><button onclick="zoomBy(1/1.35)">−</button><button onclick="zoomBy(1.35)">+</button>
+          <button id="pgPrev" onclick="pageBy(-1)">◀</button><button id="pgNext" onclick="pageBy(1)">▶</button>
+          <span class="pg" id="pginfo"></span>
+        </div>
+        <div class="dscroll" id="dscroll"><div class="dmsg" id="dmsg">Opening the drawing…</div></div>
+      </div>
+      <div class="pane form" id="formpane">
+        ${rec.local.refused ? `<div class="err">${esc(rec.local.note || "")}\nWhat was filled in here is still shown below. Tell the Administrator.<br><br>
+          <button class="btn redb" onclick="removeRefused()">Take it off this tablet</button></div>` : ""}
+        ${!isOpen(rec) && !rec.local.refused ? `<div class="info">This inspection is ${esc(r.status)} — it can be read, not changed.</div>` : ""}
+        <div class="card"><div class="grid2">
+          ${fldRO("Description", r.description)}
+          ${fldRO("Product", r.product)}
+          ${fldRO("Drawing No", r.drawing_no)}
+          <div class="fld"><div class="k">Inspection date</div>
+            <input type="date" ${ro} value="${esc(r.inspection_date || "")}" onchange="setF('inspection_date',this.value)"></div>
+          ${fldRO("Inspected by", r.inspected_by || S.user.username)}
+          ${fldRO("Contract", r.contract)}
+          ${fldRO("Signature", signedBy)}
+          <div class="fld"><div class="k">Batch No</div>
+            <input ${ro} value="${esc(r.batch_no || "")}" autocomplete="off" oninput="setF('batch_no',this.value)"></div>
+          <div class="fld"><div class="k">Operation</div>
+            <input ${ro} value="${esc(r.operation || "")}" placeholder="description of the operation" autocomplete="off"
+                   oninput="setF('operation',this.value)"></div>
+          <div class="fld"><div class="k">Operations (number)</div>
+            <input ${ro} inputmode="numeric" value="${esc(r.operations_qty ?? "")}" autocomplete="off"
+                   oninput="this.value=this.value.replace(/[^0-9]/g,'').slice(0,6);setF('operations_qty',this.value)"></div>
+          ${fldRO("Part Serial No", r.part_serial_no)}
+          <div class="fld"><div class="k">Supplier</div>
+            <select ${ro} onchange="setF('supplier',this.value)">${sup.map(s2 =>
+              `<option value="${esc(s2)}" ${s2 === (r.supplier || "") ? "selected" : ""}>${esc(s2 || "— choose —")}</option>`).join("")}</select></div>
+        </div></div>
+        <div class="card">${checks}</div>
+        <div class="label">Dimensional checks</div>
+        <div class="card">
+          <div class="dim dimhead"><div></div><div>Measurement</div><div>Accept / Reject</div><div>Comment</div></div>
+          ${dims}</div>
+        <div class="label">Result of the inspection</div>
+        <div class="card"><div class="big2" id="resbtn">
+          <button class="acc ${r.result === "ACCEPT" ? "on" : ""}" ${ro} onclick="setRes('ACCEPT')">✓ ACCEPT</button>
+          <button class="rej ${r.result === "REJECT" ? "on" : ""}" ${ro} onclick="setRes('REJECT')">✗ REJECT</button></div></div>
+        <div class="label">Remarks — general feedback on the inspection</div>
+        <textarea ${ro} oninput="setF('remarks',this.value)">${esc(r.remarks || "")}</textarea>
+        <div class="docref">DOC NO: ${esc(r.doc_code || DOC_CODE)}${r.doc_revision !== null && r.doc_revision !== undefined ? " &nbsp; Rev: " + esc(r.doc_revision) : ""}</div>
+      </div>
+    </div>
+    <div class="bar"><div class="msg" id="state"></div>
+      <button class="btn go" id="btnSign" onclick="signOff()" ${canEdit(rec) ? "" : "disabled"}>✍ Sign off…</button></div>`);
+  showState();
+  setupPinch();
+}
+function lockForm() {            // it was signed / closed while open on the screen
+  document.querySelectorAll("#formpane input, #formpane select, #formpane textarea, #formpane button")
+    .forEach(x => { x.disabled = true; });
+  const b = el("btnSign"); if (b) b.disabled = true;
+}
+function showState(mode) {
+  const m = el("state"), rec = S.rec; if (!m || !rec) return;
+  const l = rec.local;
+  let cls = "m-ok", t;
+  if (l.refused) { cls = "m-err"; t = "Not taken by the server — see the red note at the top."; }
+  else if (l.note) { cls = "m-err"; t = l.note; }
+  else if (mode === "typing") { cls = "m-wait"; t = "Saving on this tablet…"; }
+  else if (l.dirty) { cls = "m-wait"; t = `Saved on this tablet ${hhmm(l.at)} — ${S.online ? "sending to the server…" : "NO INTERNET: it is sent when there is internet again"}`; }
+  else if (l.signNow || rec.row.status === "SIGNED") t = `SIGNED${rec.row.signed_at ? " " + when(rec.row.signed_at) : ""} — on the server`;
+  else if (l.sent) t = `Saved on this tablet and on the server ${hhmm(l.sent)}`;
+  else t = "Nothing filled in yet";
+  if (l.signNow && l.dirty) { cls = "m-wait"; t = `SIGNED on this tablet ${hhmm(l.signedAt)} — ${S.online ? "sending to the server…" : "NO INTERNET: it is sent when there is internet again"}`; }
+  m.className = "msg " + cls; m.textContent = t;
+}
+function setF(k, v) { if (!canEdit(S.rec)) return; S.rec.row[k] = v; changed(); }
+function setChk(k, v) {
+  if (!canEdit(S.rec)) return;
+  S.rec.row[k] = S.rec.row[k] === v ? null : v;                   // tap again = take it off
+  el("tri-" + k).querySelectorAll("button").forEach(b => b.classList.toggle("on", b.textContent === S.rec.row[k]));
+  changed();
+}
+function setDim(l, f, v) { if (!canEdit(S.rec)) return; (S.rec.dims[l] = S.rec.dims[l] || {})[f] = v; changed(); }
+function setDimR(l, v) {
+  if (!canEdit(S.rec)) return;
+  const d = (S.rec.dims[l] = S.rec.dims[l] || {});
+  d.r = d.r === v ? "" : v;
+  el("two-" + l).querySelectorAll("button").forEach(b => b.classList.toggle("on", b.textContent === d.r));
+  changed();
+}
+function setRes(v) {
+  if (!canEdit(S.rec)) return;
+  S.rec.row.result = S.rec.row.result === v ? null : v;
+  el("resbtn").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.textContent.includes(S.rec.row.result || "~")));
+  changed();
+}
+function setView(v) {
+  S.view = v;
+  el("work").className = "work v-" + v;
+  document.querySelectorAll("#viewseg button").forEach(b => b.classList.toggle("on", b.dataset.v === v));
+  if (v !== "form") showPage();
+}
+
+// THE DRAWING — the picture kept on this tablet; two fingers or the buttons to zoom
+function dropPageUrls() { Object.values(S.pageUrls).forEach(u => URL.revokeObjectURL(u)); S.pageUrls = {}; }
+async function showPage() {
+  const rec = S.rec, box = el("dscroll"); if (!rec || !box) return;
+  const total = rec.row.drawing_pages || 0, have = rec.local.pages || 0;
+  el("pginfo").textContent = total ? `page ${S.page} of ${total}` : "";
+  el("pgPrev").disabled = S.page <= 1; el("pgNext").disabled = S.page >= have;
+  const key = rec.row.id + ":" + S.page;
+  try {
+    if (!S.pageUrls[key]) {
+      const pg = S.page <= have ? await getRec(`page:${rec.row.id}:${S.page}`) : null;
+      if (!pg) {
+        box.innerHTML = `<div class="dmsg">${isOpen(rec)
+          ? "The drawing is not on this tablet.<br><br>Go back to the list and tap “Get the latest for a visit” where there is internet."
+          : "The drawing is no longer kept on this tablet for an inspection that is finished."}</div>`;
+        return;
+      }
+      const bin = atob(pg.b64), u8 = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      S.pageUrls[key] = URL.createObjectURL(new Blob([u8], { type: pg.mime || "image/jpeg" }));
+    }
+    if (S.rec !== rec) return;
+    box.innerHTML = `<img id="dimg" alt="drawing" draggable="false" src="${S.pageUrls[key]}">`;
+    el("dimg").onload = applyZoom;
+  } catch (e) { box.innerHTML = `<div class="dmsg">The drawing could not be opened: ${esc(e.message || e)}</div>`; }
+}
+function applyZoom() {
+  const img = el("dimg"), box = el("dscroll"); if (!img || !box || !img.naturalWidth) return;
+  const fit = Math.min((box.clientWidth - 4) / img.naturalWidth, (box.clientHeight - 4) / img.naturalHeight);
+  const z = S.zoom === null ? fit : S.zoom;
+  img.style.width = Math.max(40, Math.round(img.naturalWidth * z)) + "px";
+  img.style.margin = S.zoom === null ? "2px auto" : "0";
+  const pg = el("pginfo"), rec = S.rec;
+  if (pg && rec) pg.textContent = `page ${S.page} of ${rec.row.drawing_pages || 1} · ${Math.round(z * 100)} %`;
+}
+function curZoom() {
+  const img = el("dimg"); if (!img || !img.naturalWidth) return 1;
+  return img.clientWidth / img.naturalWidth;
+}
+function zoomFit() { S.zoom = null; applyZoom(); }
+function zoomBy(f, cx, cy) {
+  const box = el("dscroll"), img = el("dimg"); if (!box || !img) return;
+  const old = curZoom(), z = Math.max(0.08, Math.min(4, old * f));
+  const px = (cx === undefined ? box.clientWidth / 2 : cx), py = (cy === undefined ? box.clientHeight / 2 : cy);
+  const ax = (box.scrollLeft + px) / old, ay = (box.scrollTop + py) / old;       // the point under the fingers
+  S.zoom = z; applyZoom();
+  box.scrollLeft = ax * z - px; box.scrollTop = ay * z - py;
+}
+function pageBy(d) {
+  const rec = S.rec; if (!rec) return;
+  const n = S.page + d; if (n < 1 || n > (rec.local.pages || 0)) return;
+  S.page = n; S.zoom = null; showPage();
+}
+function setupPinch() {
+  const box = el("dscroll"); if (!box) return;
+  let start = null;
+  const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  box.addEventListener("touchstart", (e) => { if (e.touches.length === 2) start = { d: dist(e.touches), z: curZoom() }; }, { passive: true });
+  box.addEventListener("touchmove", (e) => {
+    if (e.touches.length !== 2 || !start) return;
+    e.preventDefault();
+    const rc = box.getBoundingClientRect();
+    const cx = (e.touches[0].clientX + e.touches[1].clientX) / 2 - rc.left;
+    const cy = (e.touches[0].clientY + e.touches[1].clientY) / 2 - rc.top;
+    zoomBy((start.z * dist(e.touches) / start.d) / curZoom(), cx, cy);
+  }, { passive: false });
+  box.addEventListener("touchend", (e) => { if (e.touches.length < 2) start = null; }, { passive: true });
+  window.addEventListener("resize", () => { if (S.screen === "work" && S.zoom === null) applyZoom(); });
+}
+
+// SIGN-OFF — all eight check items and the overall result, then his PIN
+function missing(rec) {
+  const out = CHECKS.filter(([k]) => !rec.row[k]).map(c => c[1]);
+  if (!rec.row.result) out.push("Result of the inspection (ACCEPT / REJECT)");
+  return out;
+}
+function signOff() {
+  const rec = S.rec; if (!rec || !canEdit(rec)) return;
+  const miss = missing(rec);
+  if (miss.length) return toast("⚠ Before it can be signed, still to fill in:\n" + miss.join(", "));
+  const empty = [];
+  if (!String(rec.row.operation || "").trim()) empty.push("Operation");
+  if (rec.row.operations_qty === null || rec.row.operations_qty === undefined || rec.row.operations_qty === "") empty.push("Operations");
+  if (!String(rec.row.batch_no || "").trim()) empty.push("Batch No");
+  if (!String(rec.row.supplier || "").trim()) empty.push("Supplier");
+  if (!String(rec.row.remarks || "").trim()) empty.push("Remarks");
+  const nDim = LETTERS.filter(l => { const d = rec.dims[l] || {}; return (d.m || d.r || d.c); }).length;
+  const v = document.createElement("div"); v.className = "veil"; v.id = "veil";
+  v.innerHTML = `<div class="dlg">
+    <h2>Sign off inspection no ${esc(rec.row.id)}</h2>
+    <p><b>${esc(rec.row.drawing_no)}</b> · ${esc(rec.row.description || "")}</p>
+    <p>Result: <b style="color:${rec.row.result === "ACCEPT" ? "var(--green)" : "var(--red)"}">${esc(rec.row.result)}</b>
+       &nbsp;·&nbsp; ${nDim} dimensional check(s) filled in</p>
+    ${empty.length ? `<div class="warn" style="margin-top:8px">Left empty: ${esc(empty.join(", "))}.
+It can still be signed — go Back to fill them in first.</div>` : ""}
+    <p style="margin-top:10px">Once signed it can no longer be changed on the tablet. Enter <b>your PIN</b> to sign:</p>
+    <div class="fld"><input id="signpin" type="password" inputmode="numeric" maxlength="4" autocomplete="off"
+         style="text-align:center;font-size:24px;letter-spacing:10px"></div>
+    <div id="signerr" style="color:var(--red);font-weight:700;min-height:22px;margin-top:6px"></div>
+    <div style="display:flex;gap:10px;margin-top:8px">
+      <button class="btn sec" style="flex:1" onclick="document.getElementById('veil').remove()">Back</button>
+      <button class="btn go" style="flex:1" onclick="doSign()">✍ Sign</button></div></div>`;
+  document.body.appendChild(v);
+  el("signpin").focus();
+  el("signpin").addEventListener("keydown", (e) => { if (e.key === "Enter") doSign(); });
+}
+async function doSign() {
+  const rec = S.rec; if (!rec) return;
+  if (el("signpin").value !== S.pin) { el("signerr").textContent = "That is not your PIN."; el("signpin").value = ""; return; }
+  el("veil").remove();
+  rec.local.signNow = true; rec.local.signedAt = new Date().toISOString();
+  rec.local.dirty = true; rec.local.at = Date.now(); rec.local.note = "";
+  rec.row.status = "IN PROGRESS";                   // SIGNED once the server has it
+  localWait = rec; await flushLocal();
+  lockForm(); showState();
+  toast("✍ Signed. " + (S.online ? "Sending to the server…" : "No internet — it is sent when there is internet again."), "info");
+  if (S.online) pushOne(rec);
+}
+
+// ─── START ───────────────────────────────────────────────────────────────────
+if ("serviceWorker" in navigator && !window.__faiNoSW) {
+  navigator.serviceWorker.register("fai-sw.js").catch(e => console.warn("[fai] offline copy of the page not set up:", e));
+}
+if (!window.crypto || !crypto.subtle || !window.indexedDB) {
+  $(`<div class="envbar env-off">First Article Inspections</div><main><div class="in"><div class="err">
+     This browser cannot keep a locked copy on the tablet (it needs a secure https page and storage switched on).
+     Open the page from the tablet menu.</div></div></main>`);
+} else {
+  loadNames();
+}
+</script>
+</body>
+</html>
