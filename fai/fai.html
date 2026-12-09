@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#1F3864">
 <title>First Article Inspections — Rippel Matrix</title>
 <!-- ─────────────────────────────────────────────────────────────────────────
-  fai/fai.html — FIRST ARTICLE INSPECTIONS on the tablet   (v1.0, 8 Dec 2026)
+  fai/fai.html — FIRST ARTICLE INSPECTIONS on the tablet   (v1.1, 9 Dec 2026)
   QMS-FAI-01 — First Article Inspection Report.
 
   THE FILE IS CALLED fai.html, NOT index.html, ON PURPOSE: so it can never be
@@ -32,6 +32,13 @@
        (YES / NO / N/A), the dimensional checks A to Z (measurement,
        ACCEPT / REJECT, comment), the overall result and the remarks;
     4. signs it off with his PIN.
+
+  v1.1 (09/12/2026 — Gerhard): "Full screen" on the drawing. Sharing the
+  screen with the header, the tabs and the report the drawing was too small
+  to read the measurements in one go. The button puts the drawing over the
+  WHOLE screen (and asks the browser to hide its own bars too); "Smaller"
+  puts it back as it was. Only how the drawing is shown changes — nothing
+  about what is saved, sent or signed.
 
   WITH NO INTERNET
   Everything he fetched before he left is on the tablet. Every change is
@@ -167,7 +174,11 @@
   .pane.draw{ flex:1 1 50%; display:flex; flex-direction:column; background:#8A939E; overflow:hidden; }
   .work.v-form .pane.draw{ display:none; } .work.v-draw .pane.form{ display:none; }
   @media (orientation: portrait){ .work.v-both{ flex-direction:column; } }
-  .dtools{ flex:0 0 auto; background:#37474F; padding:6px 8px; display:flex; gap:6px; align-items:center; }
+  .dtools{ flex:0 0 auto; background:#37474F; padding:6px 8px; display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+  /* v1.1: the drawing over the whole screen (under the sign-off box and the messages) */
+  .work.full .pane.draw{ position:fixed; inset:0; z-index:40; display:flex !important; }
+  .dtools button.fs{ background:#1565C0; }
+  .work.full .dtools button.fs{ background:var(--amber); }
   .dtools button{ background:rgba(255,255,255,.16); border:none; color:#fff; font-size:15px; font-weight:700;
     padding:9px 13px; border-radius:8px; }
   .dtools .pg{ color:#fff; font-size:13px; font-weight:700; margin-left:auto; }
@@ -231,7 +242,7 @@
 "use strict";
 // ─── SET-UP ──────────────────────────────────────────────────────────────────
 // LIVE only — the tablets have no TEST for this page (js/supabase.js).
-const FAI_VERSION = "1.0";
+const FAI_VERSION = "1.1";
 const DOC_CODE = "QMS-FAI-01";
 const PERMISSION = "First Article Inspections";       // = the Matrix Permissions key
 const CALL_TIMEOUT = window.__faiTimeout || 20000;
@@ -267,6 +278,7 @@ const S = {
   screen: "names", names: null, namesErr: "", user: null, pin: "", pinErr: "", busy: "",
   key: null, online: true, recs: {}, suppliers: [], listMsg: "", listErr: "",
   rec: null, view: "both", zoom: null, page: 1, pageUrls: {}, recover: null,
+  full: false,                       // v1.1: the drawing over the whole screen
 };
 
 // ─── HELPERS ─────────────────────────────────────────────────────────────────
@@ -340,7 +352,7 @@ async function kv(mode, fn) {
 const kvGet = (k) => kv("readonly", st => st.get(k));
 const kvPut = (k, v) => kv("readwrite", st => { st.put(v, k); });
 const kvDel = (k) => kv("readwrite", st => { st.delete(k); });
-const kvKeys = (prefix) => kv("readonly", st => st.getAllKeys(IDBKeyRange.bound(prefix, prefix + "￿")));
+const kvKeys = (prefix) => kv("readonly", st => st.getAllKeys(IDBKeyRange.bound(prefix, prefix + " ")));
 const uKey = (u) => String(u || "").trim().toLowerCase();
 const vaultKey = (u) => "vault:" + uKey(u);
 const recPrefix = (u) => "rec:" + uKey(u) + ":";
@@ -398,6 +410,7 @@ function touch() {
 ["pointerdown", "keydown"].forEach(e => document.addEventListener(e, touch, { passive: true }));
 async function logout(msg) {
   try { await flushLocal(); } catch (e) { /* it was saved on every change already */ }
+  leaveFull();
   dropPageUrls();
   Object.assign(S, { user: null, pin: "", key: null, recs: {}, rec: null, screen: "names",
                      pinErr: msg || "", busy: "", recover: null });
@@ -807,7 +820,7 @@ async function sendNow() {
 // 4. the inspection ──────────────────────────────────────────────────────────
 function openRec(id) {
   const rec = S.recs[id]; if (!rec) return;
-  dropPageUrls();
+  dropPageUrls(); leaveFull();
   S.rec = rec; S.screen = "work"; S.page = 1; S.zoom = null;
   S.view = (rec.local.pages || 0) > 0 ? "both" : "form";
   if (canEdit(rec) && !rec.row.inspection_date) rec.row.inspection_date = today();   // filled by itself
@@ -815,14 +828,14 @@ function openRec(id) {
   if (S.view !== "form") showPage();
 }
 async function closeRec() {
-  await flushLocal(); dropPageUrls();
+  await flushLocal(); dropPageUrls(); leaveFull();
   S.rec = null; S.screen = "list"; render();
   if (S.online) pushAll();
 }
 async function removeRefused() {
   const rec = S.rec; if (!rec || !rec.local.refused) return;
   if (!confirm(`Take inspection no ${rec.row.id} (${rec.row.drawing_no}) off this tablet?\n\nWhat was filled in here was NOT taken by the server and will be gone.`)) return;
-  dropPageUrls(); await dropRec(rec.row.id); await setDirtyCount();
+  dropPageUrls(); leaveFull(); await dropRec(rec.row.id); await setDirtyCount();
   S.rec = null; S.screen = "list"; render();
 }
 function fldRO(k, v) { return `<div class="fld"><div class="k">${k}</div><div class="v">${esc(v || "—")}</div></div>`; }
@@ -850,11 +863,12 @@ function rWork() {
       ${[["form", "📋 Report"], ["both", "Both"], ["draw", "📐 Drawing"]].map(([v, t]) =>
         `<button data-v="${v}" class="${S.view === v ? "on" : ""}" onclick="setView('${v}')">${t}</button>`).join("")}
     </div></div>
-    <div class="work v-${S.view}" id="work">
+    <div class="work v-${S.view}${S.full ? " full" : ""}" id="work">
       <div class="pane draw">
         <div class="dtools">
           <button onclick="zoomFit()">Fit</button><button onclick="zoomBy(1/1.35)">−</button><button onclick="zoomBy(1.35)">+</button>
           <button id="pgPrev" onclick="pageBy(-1)">◀</button><button id="pgNext" onclick="pageBy(1)">▶</button>
+          <button class="fs" id="btnFull" onclick="toggleFull()">${S.full ? "✕ Smaller" : "⛶ Full screen"}</button>
           <span class="pg" id="pginfo"></span>
         </div>
         <div class="dscroll" id="dscroll"><div class="dmsg" id="dmsg">Opening the drawing…</div></div>
@@ -946,10 +960,44 @@ function setRes(v) {
 }
 function setView(v) {
   S.view = v;
-  el("work").className = "work v-" + v;
+  el("work").className = "work v-" + v + (S.full ? " full" : "");
   document.querySelectorAll("#viewseg button").forEach(b => b.classList.toggle("on", b.dataset.v === v));
   if (v !== "form") showPage();
 }
+
+// v1.1 FULL SCREEN — the drawing over the whole screen, and back.
+// The page does it itself (so it works on every tablet); the browser is also
+// asked to hide its own bars, which it may refuse — that changes nothing here.
+let fsReal = false;                 // the browser's own full screen was given
+function refit() {                  // the drawing fitted to its new space
+  S.zoom = null;
+  requestAnimationFrame(() => { applyZoom(); setTimeout(applyZoom, 250); });
+}
+function paintFull() {
+  const w = el("work"), b = el("btnFull");
+  if (w) w.classList.toggle("full", S.full);
+  if (b) b.textContent = S.full ? "✕ Smaller" : "⛶ Full screen";
+}
+function toggleFull() {
+  S.full = !S.full; paintFull();
+  try {
+    const d = document.documentElement;
+    if (S.full && d.requestFullscreen && !document.fullscreenElement)
+      d.requestFullscreen().then(() => { fsReal = true; }).catch(() => {});
+    else if (!S.full && document.fullscreenElement && document.exitFullscreen)
+      { fsReal = false; document.exitFullscreen().catch(() => {}); }
+  } catch (e) { /* the page's own full screen is enough */ }
+  refit();
+}
+function leaveFull() {              // leaving the inspection: always back to normal
+  if (!S.full && !document.fullscreenElement) return;
+  S.full = false; paintFull();
+  try { if (document.fullscreenElement && document.exitFullscreen) { fsReal = false; document.exitFullscreen().catch(() => {}); } } catch (e) {}
+}
+// the tablet's own "leave full screen" gesture also puts the drawing back
+document.addEventListener("fullscreenchange", () => {
+  if (!document.fullscreenElement && fsReal) { fsReal = false; if (S.full) { S.full = false; paintFull(); refit(); } }
+});
 
 // THE DRAWING — the picture kept on this tablet; two fingers or the buttons to zoom
 function dropPageUrls() { Object.values(S.pageUrls).forEach(u => URL.revokeObjectURL(u)); S.pageUrls = {}; }
