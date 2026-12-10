@@ -79,7 +79,7 @@ function _bcDropServiceWorker() {
 // against tablet_release every minute. Left behind, a tablet that HAS been
 // updated goes on showing "New version 1.52 is out — you are on 1.50" for
 // ever, because the two never agree.
-const BC_APP_VERSION = '1.62';          // keep in step with the index.html footer
+const BC_APP_VERSION = '1.63';          // keep in step with the index.html footer
 const BC_WATCH_SECS  = 25;
 let _bcWatchTimer = null;
 let _bcMsgShowing  = null;              // the message on screen right now
@@ -876,7 +876,9 @@ async function cancelBuildCardAdmin() {
     console.warn('[CancelCard] could not read the supervisor PIN, using the fallback', e);
   }
   const serialNow = _unitIdentifierSerial();
-  const entered = prompt(
+  // v1.63 (10/12/2026): the PIN is typed into the tablet's own box (js/pinbox.js) —
+  // dots, with an eye to show it — not the browser pop-up that showed every character.
+  const entered = await (typeof askPin === 'function' ? askPin : (m => Promise.resolve(prompt(m))))(
     'CANCEL CARD — SUPERVISOR ONLY\n\n' +
     'Serial: ' + (serialNow || '(no serial yet)') + '\n' +
     'Operator: OP ' + state.operator + '\n\n' +
@@ -2448,7 +2450,9 @@ function _trolleyRevert() {
 // Admin PIN → approval in the database (15 minutes). true = allowed.
 let _trolleyApprovedFor = null;     // { buildId, until } — one PIN covers trolley + position
 async function _trolleyAdminApprove(msg, buildId, t, p) {
-  const pin = prompt(`${msg}\n\nEnter the ADMIN PIN to allow it — or Cancel to leave it as it was:`);
+  // v1.63 (10/12/2026): the PIN is typed into the tablet's own box (js/pinbox.js) —
+  // dots, with an eye to show it — not the browser pop-up that showed every character.
+  const pin = await (typeof askPin === 'function' ? askPin : (m => Promise.resolve(prompt(m))))(`${msg}\n\nEnter the ADMIN PIN to allow it — or Cancel to leave it as it was:`);
   if (pin === null || !String(pin).trim()) { showToast('Cancelled — the gun stays where it was', 'warn'); return false; }
   try {
     const { data, error } = await supabaseClient.rpc('trolley_override_approve', {
@@ -3709,7 +3713,9 @@ async function requestSupervisorOverride(serial) {
   }
 
   // Step 2: Prompt for supervisor PIN
-  const enteredPin = prompt(
+  // v1.63 (10/12/2026): the PIN is typed into the tablet's own box (js/pinbox.js) —
+  // dots, with an eye to show it — not the browser pop-up that showed every character.
+  const enteredPin = await (typeof askPin === 'function' ? askPin : (m => Promise.resolve(prompt(m))))(
     `SUPERVISOR OVERRIDE\n\n` +
     `Serial: ${serial}\n` +
     `Operator: OP ${state.operator}\n\n` +

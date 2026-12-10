@@ -351,7 +351,9 @@ async function requestAdminPreview() {
     console.warn('[FAT/PDI] Could not fetch admin PIN, using fallback');
   }
 
-  const entered = prompt('ADMIN PREVIEW\n\nEnter Admin PIN to review the FAT/PDI checklist, including guns held back (checks not all COMPLETED, FAT not all PASS):\n(Nothing entered here is saved as a real QC record.)');
+  // v1.63 (10/12/2026): the PIN is typed into the tablet's own box (js/pinbox.js) —
+  // dots, with an eye to show it — not the browser pop-up that showed every character.
+  const entered = await (typeof askPin === 'function' ? askPin : (m => Promise.resolve(prompt(m))))('ADMIN PREVIEW\n\nEnter Admin PIN to review the FAT/PDI checklist, including guns held back (checks not all COMPLETED, FAT not all PASS):\n(Nothing entered here is saved as a real QC record.)');
   if (!entered) return;
 
   if (entered.trim() !== adminPin) {

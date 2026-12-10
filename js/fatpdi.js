@@ -287,7 +287,9 @@ async function requestAdminPreview() {
     console.warn('[FAT/PDI] Could not fetch admin PIN, using fallback');
   }
 
-  const entered = prompt('ADMIN PREVIEW\n\nEnter Admin PIN to review the FAT/PDI checklist, including guns held back (checks not all COMPLETED, FAT not all PASS):\n(Nothing entered here is saved as a real QC record.)');
+  // v1.63 (10/12/2026): the PIN is typed into the tablet's own box (js/pinbox.js) —
+  // dots, with an eye to show it — not the browser pop-up that showed every character.
+  const entered = await (typeof askPin === 'function' ? askPin : (m => Promise.resolve(prompt(m))))('ADMIN PREVIEW\n\nEnter Admin PIN to review the FAT/PDI checklist, including guns held back (checks not all COMPLETED, FAT not all PASS):\n(Nothing entered here is saved as a real QC record.)');
   if (!entered) return;
 
   if (entered.trim() !== adminPin) {
@@ -439,6 +441,7 @@ async function _loadFatPdiUnits(reset) {
       }
     }
 
+    await _fpLoadPairing(pageUnits);   // v1.63: GRN tab — the launcher each sight is on
     _renderFatPdiGrid();
 
     if (countLabel) countLabel.textContent = `Showing ${fatpdi.units.length}${pageFull ? ' — more available' : ''}`;
@@ -535,6 +538,7 @@ async function _loadAcceptanceUnits(reset, el) {
     if (u && row.country && !u.country) u.country = row.country;
   });
 
+  await _fpLoadPairing(pageUnits);     // v1.63: GRN tab — the launcher each sight is on
   _renderFatPdiGrid();
   if (countLabel) countLabel.textContent = `Showing ${fatpdi.units.length}${pageFull ? ' — more available' : ''} · ${Object.keys(fatpdi.saved).length} already decided on this page`;
   if (loadMoreBtn) {
@@ -583,8 +587,8 @@ function _renderFatPdiGrid() {
       ? `<br><span style="font-size:9px;color:#e08f1a;">build ${u.status||'IN PROGRESS'}${fatpdi.adminPreview ? ' (preview)' : ''}</span>` : '')
       + (u.openFails ? `<br><span style="font-size:9px;color:#e03c3c;font-weight:700;">⚠ ${u.openFails} NOT COMPLETED / NO-GO on build card</span>` : '')
       + (savedAcc ? `<br><span style="font-size:9px;font-weight:700;color:${savedAcc.accepted ? '#1a9e5c' : '#e03c3c'};">${savedAcc.accepted ? '✓ ACCEPTED' : '✗ NOT ACCEPTED'} · OP ${savedAcc.by || '?'} ${(savedAcc.at || '').slice(0,10)}</span>` : '');
-    html += `<td style="position:sticky;left:0;background:var(--bg,#0a1628);font-family:var(--font-mono,monospace);font-weight:700;">${us}${u.sightSerial && u.launcherSerial ? `<br><span style="font-size:10px;color:var(--text-dim,#8fa3c0);">Sight ${u.sightSerial}</span>` : ''}${statusTag}</td>`;
-    html += `<td style="font-size:12px;">${u.trolleyNumber||'—'} / ${u.trolleyPosition||'—'}</td>`;
+    html += `<td style="position:sticky;left:0;background:var(--bg,#0a1628);font-family:var(--font-mono,monospace);font-weight:700;">${us}${u.sightSerial && u.launcherSerial ? `<br><span style="font-size:10px;color:var(--text-dim,#8fa3c0);">Sight ${u.sightSerial}</span>` : ''}${_fpPairTag(u)}${statusTag}</td>`;
+    html += `<td style="font-size:12px;">${_fpPlace(u)}</td>`;
     if (_isAcc()) html += `<td style="font-size:12px;">${u.country || '—'}</td>`;
     items.forEach(it => {
       const cur = fatpdi.results[us][it.id] || null;
@@ -616,6 +620,60 @@ function _renderFatPdiGrid() {
 // Save writes that one unit and goes straight back to the list.
 // The GRN40 Final Acceptance Checklist keeps its own grid (unchanged).
 // ════════════════════════════════════════════════════════════════════════
+// ── v1.63 (10/12/2026) — GRN TAB: WHICH LAUNCHER IS THE SIGHT ON ──────────
+// Gerhard 10/12/2026: when a sight is called up under the GRN tab it must show
+// the launcher it is paired to, with that launcher's trolley and position.
+// A sight is on a launcher when its number stands in the Sight Serial box of
+// an XRGL40 build card, so that is what is read (narrow columns, this page's
+// sights only). Shown only - nothing is saved from it: the unit keeps
+// launcherSerial = null, so the FAT / PDI results are written exactly as before.
+async function _fpLoadPairing(units) {
+  if (fatpdi.cardType !== 'GRN40' || !units || !units.length) return;
+  const key = v => String(v == null ? '' : v).toUpperCase().trim();
+  const want = [...new Set(units.map(u => u.unitSerial).filter(Boolean)
+    .flatMap(sn => [String(sn), key(sn)]))];
+  if (!want.length) return;
+  try {
+    const { data, error } = await _withTimeout(
+      supabaseClient.from('weapon_builds')
+        .select('launcher_serial,sight_serial,trolley_number,trolley_position,status')
+        .eq('card_type', 'XRGL40').in('sight_serial', want),
+      15000, 'Reading the launchers');
+    if (error) throw error;
+    const by = {};
+    (data || []).forEach(r => { (by[key(r.sight_serial)] = by[key(r.sight_serial)] || []).push(r); });
+    units.forEach(u => {
+      const hit = by[key(u.unitSerial)] || [];
+      u.pairKnown = true;
+      u.onLauncher = hit.length ? hit.map(r => r.launcher_serial || '?').join(' + ') : null;
+      u.onTrolley = hit.length ? hit[0].trolley_number : null;
+      u.onPos = hit.length ? hit[0].trolley_position : null;
+      u.onStatus = hit.length ? hit[0].status : null;
+    });
+  } catch (e) {
+    console.warn('[FAT/PDI] launcher of the sight not read', e);   // the list itself still shows
+  }
+}
+// the line under the sight number on the lists
+function _fpPairTag(u) {
+  if (fatpdi.cardType !== 'GRN40' || !u.pairKnown) return '';
+  return u.onLauncher
+    ? `<br><span class="fp-pair" style="font-size:10px;font-weight:700;color:#4a9eff;">🔗 On launcher ${_fpEsc(u.onLauncher)}</span>`
+    : `<br><span class="fp-pair" style="font-size:10px;color:var(--text-dim,#8fa3c0);">Not on a launcher yet</span>`;
+}
+// Trolley / Pos: for a sight on a launcher, the launcher's place
+function _fpPlace(u) {
+  if (fatpdi.cardType === 'GRN40' && u.onLauncher) return `${u.onTrolley||'—'} / ${u.onPos||'—'}`;
+  return `${u.trolleyNumber||'—'} / ${u.trolleyPosition||'—'}`;
+}
+// the same, in words, for the band of an open sight
+function _fpPairText(u) {
+  if (fatpdi.cardType !== 'GRN40' || !u.pairKnown) return '';
+  return u.onLauncher
+    ? ` · 🔗 On launcher ${_fpEsc(u.onLauncher)} · Trolley ${_fpEsc(u.onTrolley||'—')} · Pos ${_fpEsc(u.onPos||'—')}`
+    : ' · Not on a launcher yet';
+}
+
 function _fpEsc(t) { return String(t == null ? '' : t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 function _fpItems() { return FATPDI_TYPES[fatpdi.cardType][fatpdi.stage].items; }
 function _fpProgress(us) {
@@ -667,8 +725,8 @@ function _renderFatPdiList() {
     const signedTag = (fatpdi.stage === 'PDI' && u.status === 'COMPLETE')
       ? '<br><span class="fp-prog" style="color:#1a9e5c;font-size:10px;">🖊 SIGNED OFF</span>' : '';
     html += `<tr class="fp-list-row" data-unit="${_fpEsc(us)}" onclick="openFatPdiUnit(this.dataset.unit)">`
-      + `<td style="font-family:var(--font-mono,monospace);font-weight:700;">${_fpEsc(us)}${u.sightSerial && u.launcherSerial ? `<br><span style="font-size:10px;color:var(--text-dim,#8fa3c0);">Sight ${_fpEsc(u.sightSerial)}</span>` : ''}${tag}</td>`
-      + `<td style="font-size:12px;">${u.trolleyNumber||'—'} / ${u.trolleyPosition||'—'}</td>`
+      + `<td style="font-family:var(--font-mono,monospace);font-weight:700;">${_fpEsc(us)}${u.sightSerial && u.launcherSerial ? `<br><span style="font-size:10px;color:var(--text-dim,#8fa3c0);">Sight ${_fpEsc(u.sightSerial)}</span>` : ''}${_fpPairTag(u)}${tag}</td>`
+      + `<td style="font-size:12px;">${_fpPlace(u)}</td>`
       + `<td>${prog}${whoTag}${busyTag}${signedTag}</td>`
       + `<td><button type="button" class="fp-open">Open ›</button></td>`
       + '</tr>';
@@ -726,7 +784,7 @@ function _renderFatPdiUnit() {
   let html = `<div class="fp-band">
       <div class="fp-stage">${stageName} · ${_fpEsc(fatpdi.docCode || '')}</div>
       <div class="fp-serial">${_fpEsc(us)}</div>
-      <div class="fp-meta">${fatpdi.cardType === 'GRN40' ? 'Sight' : `Trolley ${u.trolleyNumber||'—'} · Pos ${u.trolleyPosition||'—'}`}${u.sightSerial && u.launcherSerial ? ` · Sight ${_fpEsc(u.sightSerial)}` : ''}${u.status !== 'COMPLETE' ? ` · build ${_fpEsc(u.status||'IN PROGRESS')}` : ''}${fatpdi.adminPreview ? ' · ADMIN PREVIEW (not saved)' : ''}</div>
+      <div class="fp-meta">${fatpdi.cardType === 'GRN40' ? 'Sight' : `Trolley ${u.trolleyNumber||'—'} · Pos ${u.trolleyPosition||'—'}`}${u.sightSerial && u.launcherSerial ? ` · Sight ${_fpEsc(u.sightSerial)}` : ''}${_fpPairText(u)}${u.status !== 'COMPLETE' ? ` · build ${_fpEsc(u.status||'IN PROGRESS')}` : ''}${fatpdi.adminPreview ? ' · ADMIN PREVIEW (not saved)' : ''}</div>
       ${_fpBandStatus(us)}
     </div>
     <div id="fp-unit-count" style="font-size:12px;color:var(--text-dim,#8fa3c0);margin:0 0 8px 2px;"></div>`;

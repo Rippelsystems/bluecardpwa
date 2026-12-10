@@ -161,7 +161,9 @@ async function _spTypeByHand() {
   }
   const num = (prompt('TYPE THE SIGHT NUMBER BY HAND\n\nSight serial no (e.g. GRN-6123):') || '').trim().toUpperCase();
   if (!num) return;
-  const pin = prompt(`ADMIN PIN\n\nPut sight ${num} on this gun without picking it from the approved list?\n\nEnter the Admin PIN:`);
+  // v1.63 (10/12/2026): the PIN is typed into the tablet's own box (js/pinbox.js) —
+  // dots, with an eye to show it — not the browser pop-up that showed every character.
+  const pin = await (typeof askPin === 'function' ? askPin : (m => Promise.resolve(prompt(m))))(`ADMIN PIN\n\nPut sight ${num} on this gun without picking it from the approved list?\n\nEnter the Admin PIN:`);
   if (!pin) return;
   try {
     const { data, error } = await supabaseClient.rpc('sight_override_approve', {

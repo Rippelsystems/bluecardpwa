@@ -169,9 +169,11 @@ function correctRearAssy(id) {
   _raLoadIntoForm(r, null);
 }
 
-function adminRearAssy(id) {
+async function adminRearAssy(id) {
   const r = _raFind(id); if (!r) return;
-  const pin = prompt(`🔐 ADMIN CHANGE — REAR ASSEMBLY\n\nHRC ${r.hrc_serial_no}\nFiring mech ${r.firing_mech_no}\n${_raWho(r)}`
+  // v1.63 (10/12/2026): the PIN is typed into the tablet's own box (js/pinbox.js) —
+  // dots, with an eye to show it — not the browser pop-up that showed every character.
+  const pin = await (typeof askPin === 'function' ? askPin : (m => Promise.resolve(prompt(m))))(`🔐 ADMIN CHANGE — REAR ASSEMBLY\n\nHRC ${r.hrc_serial_no}\nFiring mech ${r.firing_mech_no}\n${_raWho(r)}`
     + (r.build_id ? `\nOn gun ${r._gun || '?'}` : '') + `\n\nEnter the Admin PIN:`);
   if (!pin || !pin.trim()) return;
   _raLoadIntoForm(r, pin.trim());        // the PIN is checked by the database on save
