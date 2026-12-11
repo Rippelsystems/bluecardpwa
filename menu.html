@@ -8,6 +8,16 @@
 <link rel="manifest" href="manifest.json">
 <!-- ─────────────────────────────────────────────────────────────────────────
   menu.html — front page on the tablets (v1.9, 25 Nov 2026)
+  v1.27 (11/12/2026): THE LOOK ONLY. Gerhard: a more professional look for the
+  tablet buttons - "Matrix Industrial". One steel-blue colour and outline
+  icons instead of seven coloured number squares (the number is small in
+  the corner), lighter lettering, one-line descriptions, smaller buttons of
+  equal height, three quiet headings (Production, Stores, Quality), and the
+  block centred between the title and the footer. Title stays in the middle
+  and the version at the bottom, as he asked. Two columns on an upright
+  tablet, three on its side, one on a phone. Names: "Blue Card — Builds"
+  and "Blue Card — Acceptance". NOT changed: every id, every link, PAGEV,
+  the TEST bar, the site gate and the script at the bottom.
   v1.26 (11/12/2026): button 2, PROJECT SERIALS → dashboard.html. Gerhard: the
   project / serial overview was a button on the Blue Card login screen and
   hard to get to from inside the tablet system - it is a button of its own
@@ -146,32 +156,38 @@
        count.html, xray.html and receiving.html always had this line.       */
     overscroll-behavior:none; }
   .wrap{ min-height:100vh; display:flex; flex-direction:column; align-items:center;
-    justify-content:center; padding:32px 20px; position:relative; }
+    padding:26px 20px 18px; position:relative; }
   .file{ position:absolute; top:6px; right:10px; font-size:9px; color:#4a6a8a; }
   .test{ position:absolute; top:0; left:0; right:0; background:#B71C1C; text-align:center;
     font-size:13px; font-weight:700; padding:5px; }
   .brand{ color:#4a9eff; font-size:11px; font-weight:700; letter-spacing:.2em; }
   h1{ margin:6px 0 2px; font-size:30px; font-weight:800; letter-spacing:.06em; }
   h1 span{ color:#C9A227; }
-  .sub{ color:#6f86a8; font-size:13px; margin-bottom:34px; text-align:center; }
-  .tiles{ display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:20px;
-    width:100%; max-width:760px; }
-  a.tile{ display:flex; align-items:center; gap:18px; text-decoration:none; color:#fff;
-    background:#111f38; border:1px solid #1e3354; border-radius:16px; padding:26px 24px;
-    min-height:130px; transition:transform .08s, border-color .15s; }
-  a.tile:active{ transform:scale(.98); border-color:#4a9eff; }
-  .num{ flex:0 0 56px; height:56px; border-radius:14px; display:flex; align-items:center;
-    justify-content:center; font-size:26px; font-weight:800; }
-  .t1 .num{ background:#1a6cf0; }
-  .t2 .num{ background:#1a9e5c; }   /* Client Acceptance — the green page */
-  .t3 .num{ background:#1B5E20; }
-  .t4 .num{ background:#4E342E; }
-  .t5 .num{ background:#00695C; }
-  .t6 .num{ background:#6A1B9A; }   /* First Article Inspections (v1.23) */
-  .t7 .num{ background:#AD1457; }   /* Project Serials (v1.26) - shown as button 2 */
-  .name{ font-size:21px; font-weight:800; }
-  .what{ color:#8fa3c0; font-size:14px; margin-top:4px; line-height:1.35; }
-  .foot{ color:#4a6a8a; font-size:11px; margin-top:28px; text-align:center; }
+  .sub{ color:#6f86a8; font-size:13px; text-align:center; }
+  /* v1.27 - the block of buttons sits in the middle between title and footer */
+  .menu{ width:100%; max-width:1000px; margin:auto 0; padding:14px 0; }
+  .sec{ display:flex; align-items:center; gap:12px; margin:16px 0 8px; color:#7f93b3;
+    font-size:11px; font-weight:700; letter-spacing:.16em; }
+  .sec:first-child{ margin-top:0; }
+  .sec::after{ content:""; flex:1; height:1px; background:#1c2c48; }
+  .tiles{ display:grid; grid-template-columns:1fr; gap:10px; width:100%; }
+  @media (min-width:620px){  .tiles{ grid-template-columns:repeat(2,1fr); } }
+  @media (min-width:1100px){ .tiles{ grid-template-columns:repeat(3,1fr); } }
+  a.tile{ display:flex; align-items:center; gap:12px; text-decoration:none; color:#fff;
+    background:#101c33; border:1px solid #2a4266; border-radius:8px; padding:8px 14px;
+    min-height:78px; position:relative; min-width:0;
+    transition:transform .08s, border-color .12s, background .12s; }
+  a.tile:active{ transform:scale(.985); border-color:#6ea8e6; background:#16284a; }
+  .ico{ flex:0 0 42px; height:42px; border:1px solid #2f4a73; border-radius:6px; color:#6ea8e6;
+    display:flex; align-items:center; justify-content:center; }
+  .ico svg{ width:23px; height:23px; fill:none; stroke:currentColor; stroke-width:1.8;
+    stroke-linecap:round; stroke-linejoin:round; }
+  .txt{ min-width:0; flex:1; }
+  .name{ font-size:17px; font-weight:600; line-height:1.2; }
+  .what{ color:#8fa3c0; font-size:12.5px; margin-top:3px; line-height:1.3; }
+  .go{ color:#3d5580; font-size:22px; flex:none; }
+  .num{ position:absolute; top:5px; right:9px; font-size:10px; color:#4d6490; font-family:monospace; }
+  .foot{ color:#4a6a8a; font-size:11px; margin-top:8px; text-align:center; }
   /* 25/11/2026 — the page version where it can actually be read, the same
      way index.html carries it. The faint label top right stays as well. */
   .ver{ margin-top:8px; font-size:13px; font-weight:700; color:#ffffff;
@@ -180,52 +196,68 @@
 </head>
 <body>
 <div class="wrap">
-  <span class="file">menu.html v1.26</span>
+  <span class="file">menu.html v1.27</span>
   <div class="test" id="testbar" hidden>⚠ TEST MODE — Goods Receiving and Component Count use the TEST database</div>
   <div class="brand">RIPPEL EFFECT SYSTEMS</div>
   <h1>RIPPEL <span>MATRIX</span></h1>
   <div class="sub">Integrated Manufacturing &amp; Production Management System · Floor tablet</div>
 
+  <div class="menu">
+  <div class="sec">PRODUCTION</div>
   <div class="tiles">
-    <a class="tile t1" href="index.html" id="go-bluecard">
-      <div class="num">1</div>
-      <div><div class="name">Blue Card System</div>
-        <div class="what">Build cards, checks, FAT and PDI</div></div>
+    <a class="tile" href="index.html" id="go-bluecard">
+      <div class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></div>
+      <div class="txt"><div class="name">Blue Card &mdash; Builds</div>
+        <div class="what">Assembly checks, FAT and PDI</div></div>
+      <div class="go">&rsaquo;</div><div class="num">1</div>
     </a>
-    <a class="tile t7" href="dashboard.html" id="go-serials">
-      <div class="num">2</div>
-      <div><div class="name">Project Serials</div>
-        <div class="what">Every contract with its serials &mdash; open, in progress and complete</div></div>
+    <a class="tile" href="dashboard.html" id="go-serials">
+      <div class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6v12M7 6v12M11 6v12M14 6v12M18 6v12M20 6v12"/></svg></div>
+      <div class="txt"><div class="name">Project Serials</div>
+        <div class="what">Serials and build status by contract</div></div>
+      <div class="go">&rsaquo;</div><div class="num">2</div>
     </a>
-    <a class="tile t2" href="acceptance.html" id="go-acceptance">
-      <div class="num">3</div>
-      <div><div class="name">Blue Card Client Acceptance</div>
-        <div class="what">Customer acceptance test &mdash; their own sign-off, kept apart from the build cards</div></div>
+    <a class="tile" href="acceptance.html" id="go-acceptance">
+      <div class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/></svg></div>
+      <div class="txt"><div class="name">Blue Card &mdash; Acceptance</div>
+        <div class="what">Customer inspection and sign-off</div></div>
+      <div class="go">&rsaquo;</div><div class="num">3</div>
     </a>
-    <a class="tile t3" href="receiving.html" id="go-receiving">
-      <div class="num">4</div>
-      <div><div class="name">Goods Receiving</div>
-        <div class="what">Book arrivals against a PO with your Matrix PIN</div></div>
+  </div>
+  <div class="sec">STORES</div>
+  <div class="tiles">
+    <a class="tile" href="receiving.html" id="go-receiving">
+      <div class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg></div>
+      <div class="txt"><div class="name">Goods Receiving</div>
+        <div class="what">Receive deliveries against a PO</div></div>
+      <div class="go">&rsaquo;</div><div class="num">4</div>
     </a>
-    <a class="tile t4" href="count.html" id="go-count">
-      <div class="num">5</div>
-      <div><div class="name">Component Count</div>
-        <div class="what">Count parts with the camera or type the quantity &mdash; receiving count or stock take</div></div>
+    <a class="tile" href="count.html" id="go-count">
+      <div class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><circle cx="12" cy="13.5" r="3.5"/><path d="M8 7l1.5-3h5L16 7"/></svg></div>
+      <div class="txt"><div class="name">Component Count</div>
+        <div class="what">Receiving count or stock take</div></div>
+      <div class="go">&rsaquo;</div><div class="num">5</div>
     </a>
-    <a class="tile t5" href="xray.html" id="go-xray">
-      <div class="num">6</div>
-      <div><div class="name">X-Ray Reports</div>
-        <div class="what">Type the engraved serial against each casting on a Gammex report</div></div>
+  </div>
+  <div class="sec">QUALITY</div>
+  <div class="tiles">
+    <a class="tile" href="xray.html" id="go-xray">
+      <div class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M12 6v12M8 9h8M9 13h6M10 16h4"/></svg></div>
+      <div class="txt"><div class="name">X-Ray Reports</div>
+        <div class="what">Casting serials on a Gammex report</div></div>
+      <div class="go">&rsaquo;</div><div class="num">6</div>
     </a>
-    <a class="tile t6" href="fai/fai.html" id="go-fai">
-      <div class="num">7</div>
-      <div><div class="name">First Article Inspections</div>
-        <div class="what">Inspect a first article at the supplier against the stamped drawing &mdash; works without internet</div></div>
+    <a class="tile" href="fai/fai.html" id="go-fai">
+      <div class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6v3H9z"/><rect x="5" y="5" width="14" height="16" rx="2"/><path d="M8.5 13l2.5 2.5 4.5-5"/></svg></div>
+      <div class="txt"><div class="name">First Article Inspections</div>
+        <div class="what">At the supplier, works offline</div></div>
+      <div class="go">&rsaquo;</div><div class="num">7</div>
     </a>
+  </div>
   </div>
 
   <div class="foot">Use the tablet's back button to return to this menu.</div>
-  <div class="ver">v1.26 &middot; 11 Dec 2026</div>
+  <div class="ver">v1.27 &middot; 11 Dec 2026</div>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
