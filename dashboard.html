@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <meta name="theme-color" content="#0a1628">
   <meta name="mobile-web-app-capable" content="yes">
-  <title>Blue Card — Project Dashboard</title>
+  <title>Blue Card — Project Serials</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;600;700;800&family=DM+Mono:wght@400;600&display=swap">
   <link rel="stylesheet" href="css/style.css?v=1.22">
@@ -41,6 +41,23 @@
       max-width: 640px;
       margin: 0 auto;
     }
+    /* ps1.2: one heading per product, its contracts under it */
+    .group-head {
+      display: flex; align-items: baseline; gap: 10px;
+      margin-top: 10px; padding: 0 2px 6px;
+      border-bottom: 2px solid var(--accent);
+      font-size: 16px; font-weight: 800; letter-spacing: 0.04em; color: var(--text);
+    }
+    .group-head:first-child { margin-top: 0; }
+    /* ps1.3: the heading is what you tap - its contracts open under it */
+    .group-head { cursor: pointer; user-select: none; -webkit-tap-highlight-color: transparent; padding: 14px 4px 12px; align-items: center; }
+    .group-head .group-arrow { display: inline-block; width: 18px; color: var(--accent); transition: transform 0.15s; }
+    .group-head.open .group-arrow { transform: rotate(90deg); }
+    .group-head .group-sub { display: block; margin-top: 3px; margin-left: 18px; font-size: 12px; font-weight: 600; letter-spacing: 0; color: var(--text-dim); }
+    .group-body { display: none; flex-direction: column; gap: 12px; padding-left: 18px; }
+    .group-body.open { display: flex; }
+    .group-head .group-no { color: var(--accent); }
+    .group-head .group-total { margin-left: auto; font-size: 12px; font-weight: 600; color: var(--text-dim); letter-spacing: 0; }
     .project-card {
       background: var(--surface);
       border: 1px solid var(--border);
@@ -242,8 +259,19 @@
 <!-- ── MAIN DASHBOARD ──────────────────────────────────────────────────── -->
 <div class="dash-header">
   <span class="card-badge">Blue Card</span>
-  <h1>Project Dashboard</h1>
-  <button class="back-btn" onclick="window.location.href='index.html'">← Build Cards</button>
+  <!-- ps1.1 (11/12/2026): opened from its own button on the tablet menu
+       ("Project Serials", menu.html button 7) - no longer from the Blue Card
+       login screen. So the way back is the Main Menu, and the page carries
+       the name of its button.
+       ps1.2 (11/12/2026): Gerhard - three headings, one per product, with
+       the contracts of that product under it: 1. RLL37/38 LAUNCHERS, 2. XRGL40
+       LAUNCHERS, 3. GRN40 SIGHTS. The same serials, counts and serial list
+       as before - only how the cards are grouped and named has changed.
+       ps1.3 (11/12/2026): Gerhard - only the main headings show; tap a
+       heading to open its contracts, tap a contract for its serials. A
+       heading you opened stays open when you come back from a serial list. -->
+  <h1>Project Serials <span style="font-size:9px;font-weight:400;color:#4a6a8a;margin-left:8px;">dashboard.html ps1.3</span></h1>
+  <button class="back-btn" onclick="window.location.href='menu.html'">‹ Main Menu</button>
 </div>
 
 <div class="projects-grid" id="projects-grid">
@@ -278,6 +306,7 @@
 <script src="js/sitegate.js?v=1.22"></script>
 <script>
   let allSerials   = [];
+  const openGroups = new Set();   // ps1.3 - headings the user has opened (by product)
   let currentFilter = 'ALL';
 
   // ── BOOT ────────────────────────────────────────────────────────────
@@ -292,6 +321,27 @@
   // (e.g. "XRGL40 Colombia 2026" = 300 XRGL40 guns + 300 GRN40 sights),
   // and guns and sights must never be added together.
   const PRODUCT_LABEL = { RLL: 'Launchers', XRGL40: 'Launchers', GRN40: 'Sights' };
+
+  // ps1.2 - the headings, in the order they stand on the page. A product that
+  // is not listed here (a new card type one day) gets a heading of its own
+  // after these, so nothing can drop off the page.
+  const GROUPS = [
+    { card_type: 'RLL',    title: 'RLL37/38 LAUNCHERS' },
+    { card_type: 'XRGL40', title: 'XRGL40 LAUNCHERS' },
+    { card_type: 'GRN40',  title: 'GRN40 SIGHTS' },
+  ];
+  // Under a heading the contract shows without the product in front of it:
+  // "XRGL40 Colombia 2026" reads "Colombia 2026". Only a FIRST word that is a
+  // product name is taken off, and only on the card - the serial list and
+  // every read of the database keep the full contract name.
+  function contractLabel(name) {
+    const full = String(name || '').trim();
+    const m = full.match(/^(RLL|XRGL|GRN)\S*\s+(.+)$/i);
+    // what is left must still read as a name: "RLL 600 2027" would be left as
+    // "600 2027", so a contract like that keeps its full name on the card
+    return (m && /^[A-Za-z]/.test(m[2])) ? m[2] : full;
+  }
+  function esc(t) { return String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 
   // Supabase returns at most 1000 rows per request — page through the
   // whole register so large / multiple contracts are never cut off.
@@ -351,17 +401,51 @@
 
     grid.innerHTML = '';
 
-    // Render active projects first (sorted by contract, then product)
-    Object.values(projects)
-      .sort((x, y) => (x.name || '').localeCompare(y.name || '') || (x.card_type || '').localeCompare(y.card_type || ''))
-      .forEach(p => renderProjectCard(p, false));
-
-    // Render future placeholders
-    future.forEach(p => renderProjectCard(p, true));
+    // ps1.2: one heading per product, then that product's contracts by name
+    const all = Object.values(projects);
+    const groups = GROUPS.map(g => Object.assign({}, g));
+    all.forEach(p => {
+      const ct = p.card_type || '';
+      if (!groups.some(g => g.card_type === ct)) groups.push({ card_type: ct, title: ct || 'OTHER' });
+    });
+    let no = 0;
+    groups.forEach(g => {
+      const mine  = all.filter(p => (p.card_type || '') === g.card_type)
+                       .sort((x, y) => (x.name || '').localeCompare(y.name || ''));
+      const empty = future.filter(p => p.card_type === g.card_type);
+      no++;
+      const total = mine.reduce((n, p) => n + p.total, 0);
+      const unit  = (PRODUCT_LABEL[g.card_type] || 'units').toLowerCase();
+      const head  = document.createElement('div');
+      const isOpen = openGroups.has(g.card_type);
+      head.className = 'group-head' + (isOpen ? ' open' : '');
+      head.innerHTML = `<span><span class="group-arrow">▸</span><span class="group-no">${no}.</span> ${esc(g.title)}` +
+                       `<span class="group-sub">${mine.length} ${mine.length === 1 ? 'contract' : 'contracts'} · tap to ${isOpen ? 'close' : 'open'}</span></span>` +
+                       `<span class="group-total">${total} ${unit}</span>`;
+      const body = document.createElement('div');
+      body.className = 'group-body' + (isOpen ? ' open' : '');
+      head.onclick = () => {
+        const nowOpen = !openGroups.has(g.card_type);
+        if (nowOpen) openGroups.add(g.card_type); else openGroups.delete(g.card_type);
+        head.classList.toggle('open', nowOpen);
+        body.classList.toggle('open', nowOpen);
+        head.querySelector('.group-sub').textContent = `${mine.length} ${mine.length === 1 ? 'contract' : 'contracts'} · tap to ${nowOpen ? 'close' : 'open'}`;
+      };
+      grid.appendChild(head);
+      grid.appendChild(body);
+      mine.forEach(p => renderProjectCard(p, false, body));
+      empty.forEach(p => renderProjectCard(p, true, body));
+      if (!mine.length && !empty.length) {
+        const none = document.createElement('div');
+        none.className = 'loading-msg';
+        none.textContent = 'No serials loaded yet';
+        body.appendChild(none);
+      }
+    });
   }
 
-  function renderProjectCard(p, isEmpty) {
-    const grid = document.getElementById('projects-grid');
+  function renderProjectCard(p, isEmpty, parent) {
+    const grid = parent || document.getElementById('projects-grid');
     const pct_complete   = p.total ? (p.complete   / p.total * 100) : 0;
     const pct_inprogress = p.total ? (p.inprogress / p.total * 100) : 0;
     const pct_unbuilt    = p.total ? (p.unbuilt    / p.total * 100) : 0;
@@ -372,8 +456,7 @@
 
     card.innerHTML = `
       <div class="project-top">
-        <span class="project-badge">${p.card_type}</span>
-        <span class="project-name">${p.name}${p.product ? ` <span style="font-weight:600;color:var(--text-dim)">— ${p.product}</span>` : ''}</span>
+        <span class="project-name">${esc(isEmpty ? p.name : contractLabel(p.name))}</span>
         ${isEmpty ? '<span class="coming-soon">No data yet</span>' : `<span class="project-total">${p.total} ${p.product ? p.product.toLowerCase() : 'units'}</span>`}
       </div>
       ${p.total > 0 ? `
