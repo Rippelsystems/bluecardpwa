@@ -79,7 +79,7 @@ function _bcDropServiceWorker() {
 // against tablet_release every minute. Left behind, a tablet that HAS been
 // updated goes on showing "New version 1.52 is out — you are on 1.50" for
 // ever, because the two never agree.
-const BC_APP_VERSION = '1.64';          // keep in step with the index.html footer
+const BC_APP_VERSION = '1.65';          // keep in step with the index.html footer
 const BC_WATCH_SECS  = 25;
 let _bcWatchTimer = null;
 let _bcMsgShowing  = null;              // the message on screen right now
@@ -325,7 +325,26 @@ function goToMainMenu() {
   window.location.href = 'menu.html';
 }
 
+// v1.65 (13/12/2026) NOBODY LOGGED IN = NO SCREEN BUT THE LOGIN SCREEN.
+// Gerhard, 13/12: "without filling in the password and user id, you click
+// back on the browser screen, you get access to the Start New Build Card
+// screen, we need to plug that hole."
+// The cause: Back on the login screen came here with nothing to go back to,
+// and "already at the top" meant goToResume() - the Home screen - whether or
+// not anybody had logged in. Three locks now, each enough on its own:
+//   1. Back with nobody logged in leaves for the Main Menu (where the tablet
+//      came from) - it opens nothing;
+//   2. goToResume() refuses without an operator;
+//   3. show() itself opens no screen but the login screen without an operator,
+//      so no other road (now or added later) can get past the login.
+function _bcLoggedIn() { return !!(state && state.operator); }
+
 function goBackScreen() {
+  if (!_bcLoggedIn()) {                            // v1.65 - lock 1
+    _bcNav.length = 0;
+    window.location.href = 'menu.html';
+    return;
+  }
   if (_bcNav.length > 1) {
     _bcNav.pop();                                  // the screen we are leaving
     const prev = _bcNav[_bcNav.length - 1];
@@ -357,6 +376,11 @@ window.addEventListener('popstate', function () {
 try { history.pushState({ bcScreen: 'guard' }, ''); } catch (e) {}
 
 function show(screenId) {
+  // v1.65 - lock 3: without an operator the only screen is the login screen
+  if (screenId !== 'screen-login' && !_bcLoggedIn()) {
+    console.warn('[Login] ' + screenId + ' refused - nobody is logged in');
+    screenId = 'screen-login';
+  }
   _bcNavRemember(screenId);
   document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
   const el = document.getElementById(screenId);
@@ -796,6 +820,7 @@ function startNewCard() {
 }
 
 function goToResume() {
+  if (!_bcLoggedIn()) { show('screen-login'); return; }   // v1.65 - lock 2
   state.buildId=null; state.formData={}; state.checks={}; state.serialVerified=false; state._storedComponents={}; state._dupComponents={};
   state._dirtyChecks={}; state._idBase=null;   // v1.35
   if (typeof resetCardRearAssy === 'function') resetCardRearAssy();   // v1.32
