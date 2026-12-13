@@ -13,6 +13,9 @@
   changes, BOTH move to the next number together (this page's label and
   footer, index.html's footer, BC_APP_VERSION in js/app.js and the index.html
   line in PAGEV below). The other pages keep their own numbers.
+  v1.66 (13/12/2026): Project Serials bumped to ps1.4 in PAGEV (its headings are
+  raised buttons like the ones here). By the one-number rule the Blue Card
+  goes to v1.66 with it - nothing in the Blue Card itself changed.
   v1.65 (13/12/2026): index.html bumped to v1.65 in PAGEV (the login hole on the
   browser Back button is closed in js/app.js). The menu jumps from v1.28 to
   v1.65 to match - there is no menu v1.29 to v1.64. Nothing else on this page.
@@ -218,7 +221,7 @@
 </head>
 <body>
 <div class="wrap">
-  <span class="file">menu.html v1.65</span>
+  <span class="file">menu.html v1.66</span>
   <div class="test" id="testbar" hidden>⚠ TEST MODE — Goods Receiving and Component Count use the TEST database</div>
   <div class="brand">RIPPEL EFFECT SYSTEMS</div>
   <h1>RIPPEL <span>MATRIX</span></h1>
@@ -279,7 +282,7 @@
   </div>
 
   <div class="foot">Use the tablet's back button to return to this menu.</div>
-  <div class="ver">v1.65 &middot; 13 Dec 2026</div>
+  <div class="ver">v1.66 &middot; 13 Dec 2026</div>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
@@ -292,13 +295,13 @@
     // one never arrives. BUMP THE NUMBER OF ANY PAGE YOU CHANGE, and load this
     // menu.html with it — the tablet then fetches that page fresh, once.
     var PAGEV = {
-      'go-bluecard':  { page: 'index.html',      v: '1.65',  test: false },
+      'go-bluecard':  { page: 'index.html',      v: '1.66',  test: false },
       'go-acceptance':{ page: 'acceptance.html', v: 'ca1.7', test: false },
       'go-receiving': { page: 'receiving.html',  v: '1.3',   test: true  },
       'go-count':     { page: 'count.html',      v: '1.4',   test: true  },
       'go-xray':      { page: 'xray.html',       v: '1.4',   test: false },
       'go-fai':       { page: 'fai/fai.html',  v: '1.1',   test: false },
-      'go-serials':   { page: 'dashboard.html',  v: 'ps1.3', test: false }
+      'go-serials':   { page: 'dashboard.html',  v: 'ps1.4', test: false }
     };
     // carry ?env=test through to Goods Receiving and Component Count (Blue Card
     // and the X-Ray page are LIVE only)
