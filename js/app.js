@@ -79,7 +79,7 @@ function _bcDropServiceWorker() {
 // against tablet_release every minute. Left behind, a tablet that HAS been
 // updated goes on showing "New version 1.52 is out — you are on 1.50" for
 // ever, because the two never agree.
-const BC_APP_VERSION = '1.66';          // keep in step with the index.html footer
+const BC_APP_VERSION = '1.67';          // keep in step with the index.html footer
 const BC_WATCH_SECS  = 25;
 let _bcWatchTimer = null;
 let _bcMsgShowing  = null;              // the message on screen right now
@@ -1343,6 +1343,52 @@ function resetSerialConfirm() {
 // not the card's identity.
 // If the database cannot be reached the operator is NOT stopped (the save
 // paths below check again, and the card is read fresh there too).
+//
+// ─── v1.67 (13/12/2026) CLEARING THE TICKS DOES NOT FREE THE NUMBER ─────────
+// 10/12/2026, X26 3263 -> X26 3289: the change was REFUSED (7 checks marked),
+// the 7 checks were cleared in the next twenty seconds, and the same change
+// then went through - the rule above only counted the ticks on the card at
+// that moment. The card left X26 3263 with no cancel and no reason, and the
+// register line of X26 3263 stayed IN PROGRESS on its trolley place for a
+// card that no longer existed. Gerhard, 13/12: "we have to make the system
+// fool proof and clear on what needs to be done to the operator, so mistakes
+// and shortcuts are eliminated."
+// Two changes:
+//   1. A card on which a check was EVER marked keeps its number, whether the
+//      ticks are still there or not (_cardEverWorked reads the card's own
+//      trail). The way out is the one the message always gave: Cancel /
+//      Discard with a reason, then start a new card.
+//      If the trail cannot be read, the number is NOT changed - the operator
+//      is told to try again. (A rename is rare and can wait a minute; a wrong
+//      rename cannot be seen afterwards.)
+//   2. The correction that IS still allowed - a mistyped number on a card
+//      nobody has worked - now releases the old number in the register
+//      (_serialRenameDone), exactly as Cancel does. Before, nothing did.
+//
+// Was a check ever marked on the card that carries this serial?
+// Counts CHECK_MARKED / CHECK_REWORKED on the serial's trail SINCE the last
+// cancel or reset of that serial (a cancelled card's ticks belong to the card
+// that was cancelled, not to a new card started later on the same number).
+// Two small reads, both by serial. Throws if the trail cannot be read.
+async function _cardEverWorked(serial) {
+  let since = null;
+  {
+    const { data, error } = await supabaseClient.from('weapon_build_sessions')
+      .select('created_at').eq('launcher_serial', serial)
+      .or('action.like.BUILD_CANCELLED*,action.like.ADMIN_RESET*')
+      .order('created_at', { ascending: false }).limit(1);
+    if (error) throw error;
+    if (data && data[0]) since = data[0].created_at;
+  }
+  let q = supabaseClient.from('weapon_build_sessions')
+    .select('created_at').eq('launcher_serial', serial)
+    .in('action', ['CHECK_MARKED', 'CHECK_REWORKED']);
+  if (since) q = q.gt('created_at', since);
+  const { data, error } = await q.limit(1);
+  if (error) throw error;
+  return !!(data && data.length);
+}
+
 async function _signedOffSerialBlock(newSerial) {
   if (!state.buildId) return null;
   const col = _serialColumn();
@@ -1354,6 +1400,11 @@ async function _signedOffSerialBlock(newSerial) {
     row = (data || [])[0];
   } catch (e) {
     console.warn('[SerialLock] could not read the card', e);
+    // v1.67: only a real change of number is held back when the card cannot
+    // be read - saving anything else on the card is not touched
+    const had = String((state._idBase || {})[col] || '').trim().toUpperCase();
+    const ask = String(newSerial || '').trim().toUpperCase();
+    if (had && ask && had !== ask) return { serial: had, why: 'cannot check', marked: 0 };
     return null;
   }
   if (!row) return null;
@@ -1366,7 +1417,22 @@ async function _signedOffSerialBlock(newSerial) {
     return { serial: now, why: 'signed off', marked: marked };
   if (marked > 0)
     return { serial: now, why: 'checks marked', marked: marked };
-  return null;                                  // nothing recorded yet — a typo can still be fixed
+  // v1.67: no tick on the card NOW is not enough - was one ever marked?
+  try {
+    if (await _cardEverWorked(now))
+      return { serial: now, why: 'worked before', marked: 0 };
+  } catch (e) {
+    console.warn('[SerialLock] could not read the trail of ' + now, e);
+    return { serial: now, why: 'cannot check', marked: 0 };
+  }
+  return null;                                  // never worked — a typo can still be fixed
+}
+
+// v1.67: the words for each reason, used on the toast and on the trail
+function _serialBlockWords(block) {
+  if (block.why === 'worked before') return 'already worked (its checks were marked, then cleared)';
+  if (block.why === 'cannot check')  return 'not checked - no connection';
+  return block.why;
 }
 
 function _signedOffSerialRefuse(block, typed) {
@@ -1380,6 +1446,24 @@ function _signedOffSerialRefuse(block, typed) {
           '   1.  Back / Main Menu\n' +
           '   2.  + Start New Build Card\n' +
           '   3.  enter ' + typed + '\n\n' +
+          'Nothing has been changed on ' + current + '.');
+  } else if (block.why === 'worked before') {
+    // v1.67: the ticks were cleared - the number still does not move
+    showToast(`🚫 This card was already worked as ${current} — its number cannot be changed`, 'error');
+    alert('THIS CARD HAS ALREADY BEEN WORKED\n\n' +
+          'Checks were marked on it for ' + what + ' ' + current + '.\n' +
+          'Clearing the ticks does NOT free the number - the work was done on ' + current + '.\n\n' +
+          'If ' + current + ' is the WRONG number:\n' +
+          '   1.  Cancel / Discard this card and give the reason\n' +
+          '   2.  + Start New Build Card\n' +
+          '   3.  enter ' + typed + '\n\n' +
+          'Nothing has been changed on ' + current + '.');
+  } else if (block.why === 'cannot check') {
+    showToast(`⚠ No connection — the number of ${current} was NOT changed`, 'error');
+    alert('THE NUMBER WAS NOT CHANGED\n\n' +
+          'The tablet could not reach the database to check this card,\n' +
+          'so ' + current + ' stays on it.\n\n' +
+          'Check the Wi-Fi and try again in a minute.\n\n' +
           'Nothing has been changed on ' + current + '.');
   } else {
     showToast(`🚫 This card already has ${block.marked} check(s) on ${current}`, 'error');
@@ -1395,7 +1479,7 @@ function _signedOffSerialRefuse(block, typed) {
   }
   logActivity('SERIAL_CHANGE_REFUSED',
     { card_serial: current, serial_attempted: typed, operator: state.operator,
-      checks_marked: block.marked, reason: 'the card is ' + block.why }, null);
+      checks_marked: block.marked, reason: 'the card is ' + _serialBlockWords(block) }, null);
 }
 
 // Backstop for the two identity saves: whatever ends up in the boxes, the
@@ -1413,11 +1497,64 @@ async function _dropSerialIfSignedOff(changes) {
     ? ['inp-sight-serial']
     : ['inp-launcher-serial', 'inp-launcher-confirm'];
   ids.forEach(id => { const b = document.getElementById(id); if (b) b.value = locked; });
-  showToast(`🚫 This card is ${block.why} — ${locked} cannot be changed`, 'error');
+  showToast(block.why === 'cannot check'
+    ? `⚠ No connection — the number of ${locked} was NOT changed`
+    : `🚫 This card is ${_serialBlockWords(block)} — ${locked} cannot be changed`, 'error');
   logActivity('SERIAL_CHANGE_REFUSED',
     { card_serial: locked, operator: state.operator, checks_marked: block.marked,
-      reason: 'the card is ' + block.why + ' (on save)' }, null);
+      reason: 'the card is ' + _serialBlockWords(block) + ' (on save)' }, null);
   return changes;
+}
+
+// ─── v1.67 THE ALLOWED CORRECTION RELEASES THE OLD NUMBER ───────────────────
+// Call _serialRenameBegin(changes) AFTER _dropSerialIfSignedOff and BEFORE the
+// card is updated; call _serialRenameDone(ren) once the update has succeeded.
+// The old number gets what Cancel gives it in the register - UNBUILT, counts
+// 0, trolley place blank - and one line on its own trail saying where its
+// card went. Skipped if another card carries the old number, and a COMPLETE
+// register line is never touched. A failure here never stops the save.
+function _serialRenameBegin(changes) {
+  const col = _serialColumn();
+  if (!state.buildId || !changes || !(col in changes)) return null;
+  const from = String((state._idBase || {})[col] || '').trim();
+  const to   = String(changes[col] || '').trim();
+  if (!from || !to || from.toUpperCase() === to.toUpperCase()) return null;
+  return { col: col, from: from, to: to, cardType: state.cardType, buildId: state.buildId,
+           trolley: (state._idBase || {}).trolley_number || null,
+           position: (state._idBase || {}).trolley_position || null };
+}
+async function _serialRenameDone(ren) {
+  if (!ren) return;
+  try {
+    let q = supabaseClient.from('weapon_builds').select('id').eq(ren.col, ren.from);
+    if (ren.cardType === 'GRN40') q = q.eq('card_type', 'GRN40');
+    const { data: still, error: e1 } = await q.limit(1);
+    if (e1) throw e1;
+    if (still && still.length) {
+      console.warn('[SerialRename] ' + ren.from + ' is on another card - its register line is left alone');
+      return;
+    }
+    const { error: e2 } = await supabaseClient.from('weapon_serials')
+      .update({ status: 'UNBUILT', checks_done: 0, pct_complete: 0,
+                trolley_number: null, trolley_position: null })
+      .eq('serial_number', ren.from)
+      .or('status.is.null,status.neq.COMPLETE');
+    if (e2) throw e2;
+    await supabaseClient.from('weapon_build_sessions').insert({
+      launcher_serial: ren.from, operator_number: state.operator,
+      action: 'BUILD_CANCELLED_SERIAL_CORRECTED',
+      fields_updated: JSON.stringify({
+        cancelled_by: state.operator,
+        reason: 'Number corrected to ' + ren.to + ' on the same card before any check was marked - ' +
+                ren.from + ' was typed by mistake and is free to build',
+        checks_marked: 0, trolley: ren.trolley, position: ren.position, corrected_to: ren.to }),
+      checks_updated: null,
+    });
+    logActivity('SERIAL_CORRECTED', { corrected_from: ren.from, corrected_to: ren.to, operator: state.operator }, null);
+  } catch (e) {
+    console.warn('[SerialRename] could not release ' + ren.from + ' in the register', e);
+    showToast('⚠ ' + ren.from + ' could not be released in the register — tell your admin', 'warn');
+  }
 }
 
 async function confirmLauncherSerial() {
@@ -1945,11 +2082,12 @@ async function saveIdentity() {
     // newer values, and never status / sign-off
     const changes = _identityChanges();
     await _dropSerialIfSignedOff(changes);     // v1.58: never rename a signed-off card
+    const ren = _serialRenameBegin(changes);   // v1.67: an allowed correction frees the old number
     if (Object.keys(changes).length) {
       ({data: result, error} = await supabaseClient.from('weapon_builds')
         .update({...changes, updated_at: new Date().toISOString()})
         .eq('id', state.buildId).select());
-      if (!error) _identitySaved(changes);
+      if (!error) { _identitySaved(changes); await _serialRenameDone(ren); }
     }
   } else {
     const sent = {...state.formData};
@@ -3465,12 +3603,13 @@ async function autoSaveIdentity() {
       // v1.35: only the fields changed on this tablet (see _identityChanges)
       const changes = _identityChanges();
       await _dropSerialIfSignedOff(changes);   // v1.58: never rename a signed-off card
+      const ren = _serialRenameBegin(changes); // v1.67: an allowed correction frees the old number
       if (Object.keys(changes).length) {
         ({data: result, error} = await supabaseClient
           .from('weapon_builds')
           .update({...changes, updated_at: new Date().toISOString()})
           .eq('id', state.buildId).select());
-        if (!error) _identitySaved(changes);
+        if (!error) { _identitySaved(changes); await _serialRenameDone(ren); }
       }
     } else {
       const sent = {...state.formData};
