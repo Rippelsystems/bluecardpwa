@@ -887,11 +887,57 @@ function cardActionsHelp() {
 // has to come free again - so it stays, behind the supervisor PIN, the same
 // PIN that already guards a serial override (app_settings.pwa_supervisor_pin).
 // Every attempt is logged, right or wrong, before anything is deleted.
+// ─── v1.67 (13/12/2026) CANCEL ACTS ON THE CARD, NOT ON THE SCREEN ──────────
+// 07/12/2026, 07:39: the card of X26 2523 (19 checks, trolley 3 / 37) was
+// cancelled while the screen was holding X26 3265. Cancel took the number
+// from the SCREEN: the cancel line and its reason went onto the trail of
+// X26 3265, the register line of X26 3265 was put back to UNBUILT, and
+// X26 2523 - the card that was really deleted - stayed IN PROGRESS for ever
+// with no card and no cancel on its trail.
+// Before anything is asked or deleted, the number the CARD carries is now read
+// from the database. If the screen holds another number, the screen is put
+// right, the operator is told which card this is, and the difference is
+// written to the trail. If the card cannot be read, nothing is cancelled.
+// Returns false when the cancel must not go on.
+async function _cancelOnSavedSerial() {
+  if (!state.buildId) return true;                 // nothing saved - the screen is all there is
+  const col = _serialColumn();
+  let saved = '';
+  try {
+    const { data, error } = await supabaseClient.from('weapon_builds')
+      .select('id,' + col).eq('id', state.buildId).limit(1);
+    if (error) throw error;
+    const row = (data || [])[0];
+    saved = row ? String(row[col] || '').trim() : String((state._idBase || {})[col] || '').trim();
+  } catch (e) {
+    console.warn('[CancelCard] could not read the card', e);
+    showToast('⚠ No connection — the card has NOT been cancelled', 'error');
+    alert('THE CARD HAS NOT BEEN CANCELLED\n\n' +
+          'The tablet could not reach the database to check which card this is.\n\n' +
+          'Check the Wi-Fi and try again in a minute.');
+    return false;
+  }
+  const shown = String(_unitIdentifierSerial() || '').trim();
+  if (saved && shown.toUpperCase() !== saved.toUpperCase()) {
+    state.formData[col] = saved;                   // from here on everything is logged under the card's own number
+    const ids = state.cardType === 'GRN40' ? ['inp-sight-serial'] : ['inp-launcher-serial', 'inp-launcher-confirm'];
+    ids.forEach(id => { const b = document.getElementById(id); if (b) b.value = saved; });
+    logActivity('CANCEL_SCREEN_SERIAL_PUT_RIGHT',
+      { card_serial: saved, screen_serial: shown || '(blank)', operator: state.operator }, null);
+    alert('THIS CARD IS ' + saved + '\n\n' +
+          'The screen was showing ' + (shown || 'no number') + ', but this card was saved as ' + saved + '.\n\n' +
+          'Cancelling deletes the card of ' + saved + ' - nothing happens to ' + (shown || 'any other number') + '.\n\n' +
+          'If that is not the card you want to cancel, tap Cancel on the next question.');
+  }
+  return true;
+}
+
 async function cancelBuildCardAdmin() {
   if (!state.buildId) {
     showToast('Nothing has been saved on this card yet — just tap Back', 'warn');
     return;
   }
+  if (!(await _cancelOnSavedSerial())) return;      // v1.67: the card's own number, not the screen's
   let pin = '9999';                                 // same fallback as the override
   try {
     const { data } = await supabaseClient.from('app_settings')
@@ -930,6 +976,7 @@ async function cancelBuildCardAdmin() {
 async function cancelBuildCard() {
   // 21/10/2026 (v1.20): a reason is compulsory and goes into the audit trail.
   // Nothing is deleted until a reason has been given.
+  if (!(await _cancelOnSavedSerial())) return;      // v1.67: the card's own number, not the screen's
   const serialNow = _unitIdentifierSerial();
   const done = Object.values(state.checks || {}).filter(v => v && v.result).length;
   const reasonRaw = prompt(
@@ -1364,6 +1411,8 @@ function resetSerialConfirm() {
 //   2. The correction that IS still allowed - a mistyped number on a card
 //      nobody has worked - now releases the old number in the register
 //      (_serialRenameDone), exactly as Cancel does. Before, nothing did.
+//   3. Cancel works on the number the CARD carries, never on what the screen
+//      happens to hold (_cancelOnSavedSerial, further down).
 //
 // Was a check ever marked on the card that carries this serial?
 // Counts CHECK_MARKED / CHECK_REWORKED on the serial's trail SINCE the last
@@ -1606,6 +1655,7 @@ async function confirmLauncherSerial() {
   const lockedLauncher = await _signedOffSerialBlock(s1);
   if (lockedLauncher) {
     _signedOffSerialRefuse(lockedLauncher, s1);
+    state.formData.launcher_serial = lockedLauncher.serial;   // v1.67: the screen's copy goes back too
     if (inp1) inp1.value = lockedLauncher.serial;
     if (inp2) inp2.value = lockedLauncher.serial;
     return;
@@ -1784,6 +1834,7 @@ async function confirmSightSerial() {
   const lockedSight = await _signedOffSerialBlock(s);
   if (lockedSight) {
     _signedOffSerialRefuse(lockedSight, s);
+    state.formData.sight_serial = lockedSight.serial;         // v1.67: the screen's copy goes back too
     if (inp) inp.value = lockedSight.serial;
     return;
   }
